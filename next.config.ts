@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Hide the dev-mode badge so demo recordings look like the real thing.
+  devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
