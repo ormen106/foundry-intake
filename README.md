@@ -1,36 +1,76 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AI Foundry Opportunity Hub
 
-## Getting Started
+> **Prototype, generated with Claude Code.** Test data only. Not connected to any LSBU system.
 
-First, run the development server:
+A web app for LSBU's AI Foundry. It manages many small automation and AI opportunities quickly, end to end:
+
+**intake → triage → decision → delivery → benefits → governance report**
+
+| Page | Who | What |
+| --- | --- | --- |
+| `/` | Everyone | Landing page |
+| `/new` | Staff | **Hybrid intake.** One big question at a time (text, multiple choice, 1–5 scale). AI reads each answer, fills the live opportunity card, skips what it already knows and, when triage would be unsure, adds up to 3 extra questions. |
+| `/me`, `/track/<token>` | Staff | Your requests, their status, and replies to the Foundry's questions |
+| `/foundry` | Foundry team | Overview: KPIs, AI agreement rate, top of the inbox, charts |
+| `/foundry/inbox` | Foundry team | Requests by priority, with the AI's suggested outcome |
+| `/foundry/o/<id>` | Foundry team | Brief, 5-criteria assessment (AI suggestion vs your score), decision with **Use / Steer / Write** reply, delivery, benefits, audit trail |
+| `/foundry/fast-lane` | DPM / triage | Quick answers ("Excel already does this", wrong team, duplicate, not feasible). The AI drafts; you approve each one (keyboard: J/K, A, S, E, X). |
+| `/foundry/pipeline` | Foundry team | Kanban with owners, blocked flags and ages |
+| `/governance` | Governance, DPM, leadership | One printable page for the Finance & Infrastructure Panel. The AI-drafted summary must be approved by a person. |
+| `/admin` | System admin | AI level, **question bank editor**, scoring weights, redirect destinations, stage names, AI status, audit log |
+
+The **role switcher** (top right) stands in for Microsoft Entra sign-in in this demo.
+
+## Run it
+
+You need Node 22+.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run seed      # loads ~20 demo opportunities (wipes the local DB). Run with the dev server STOPPED.
+npm run dev       # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### AI: local models, swappable
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+By default the app talks to **Ollama** on `http://localhost:11434` using an OpenAI-compatible API:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Tier | Default model | Used for |
+| --- | --- | --- |
+| fast | `gemma4` (reasoning off, sub-second) | reading answers, wording questions, adaptive questions, steering replies |
+| heavy | `gpt-oss:20b` (reasoning medium) | triage assessment, governance summary |
+| embeddings | `qwen3-embedding` | duplicate detection |
 
-## Learn More
+```bash
+ollama pull gemma4 && ollama pull gpt-oss:20b && ollama pull qwen3-embedding
+```
 
-To learn more about Next.js, take a look at the following resources:
+**No models? It still works.** If the AI server can't be reached, a built-in rule-based simulator takes over. Set `AI_MODE=mock` to force it, or `AI_MODE=off` to switch AI off entirely (the intake becomes a plain step-by-step form). See `.env.example` for how to point the app at Azure OpenAI or another provider. Only `lib/ai/provider.ts` knows which AI is used.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Quality
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm test          # 34 unit tests: intake controller, question bank, scoring, benefit totals, validation
+npm run eval -- mylabel   # AI evaluation against 12 labelled cases (needs local models, ~10 min)
+npm run lint
+npx next build
+```
 
-## Deploy on Vercel
+Light and dark themes follow the system setting; the header toggle overrides it.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Manual end-to-end checks are recorded in [`docs/TEST-LOG.md`](docs/TEST-LOG.md).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Read next
+
+- [`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md): plain-English walkthrough of every module, for anyone asked to explain it
+- [`docs/SUMMARY.md`](docs/SUMMARY.md): what it is, in one page
+- [`docs/AI-DESIGN.md`](docs/AI-DESIGN.md): how the AI is used, its guardrails and limitations
+- [`docs/EVALUATION.md`](docs/EVALUATION.md): measured AI performance, before and after fixes
+- [`docs/OVERVIEW-AMENDMENTS.md`](docs/OVERVIEW-AMENDMENTS.md): suggested changes to the team's Project Overview
+
+## Not production-ready (by design)
+
+- **No real sign-in:** the role switcher is a demo stand-in for Entra SSO.
+- **SQLite file database:** use Postgres or Dataverse for anything shared.
+- **No email notifications:** requesters see updates on their tracking page only.
+- **Local AI models:** a real deployment would use an institution-approved provider (e.g. Azure OpenAI).
