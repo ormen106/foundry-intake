@@ -18,6 +18,7 @@ export type TurnInput = {
 export type TurnResult = { state: IntakeState; aiLive: boolean };
 
 const UNSURE = /^(i'?m )?(not sure|unsure|don'?t know|no idea|skip|skipped)\.?$/i;
+const PLACEHOLDER = /^(unknown|n\/?a|none given|not (specified|stated|mentioned|provided)|unspecified|tbc|-+)?$/i;
 
 /** One step of the form: apply the answer, let the AI read it, ask the controller what's next. */
 export async function processTurn(prev: IntakeState, input: TurnInput, maxFollowUps: number, defs: FieldDef[] = BASE): Promise<TurnResult> {
@@ -64,6 +65,8 @@ export async function processTurn(prev: IntakeState, input: TurnInput, maxFollow
       for (const e of extracted) {
         const def = fieldDef(e.field, defs);
         if (!def || def.kind === "contact" || before.has(def.key)) continue;
+        // Placeholder answers ("Unknown", "N/A") are the model admitting it doesn't know: never accept them.
+        if (PLACEHOLDER.test(String(e.value).trim())) continue;
         const v = cleanValue(def, def.kind === "multi" ? e.value.split(",").map((x) => x.trim()) : e.value);
         if (v == null) continue;
         // Rails: no evidence, no confidence. If the quote isn't really in what the

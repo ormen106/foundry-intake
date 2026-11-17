@@ -44,3 +44,7 @@ next-env.d.ts
 /data/*.db*
 /.next-build
 !.env.example
+
+# local tooling
+/.claude
+/dist

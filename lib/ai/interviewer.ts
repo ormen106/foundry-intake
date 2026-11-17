@@ -23,7 +23,9 @@ export type ReadinessResult = {
 };
 
 // Scale answers (how much / how often) are opinions: only the requester can give them.
-const extractable = (defs: FieldDef[]) => defs.filter((f) => f.kind !== "contact" && f.kind !== "scale" && f.mode !== "off");
+// Not extracted: contact; 1–5 scale answers (opinions only the requester can give);
+// "if needed" questions (they exist to be ASKED when triage needs them, so guessing them defeats the point).
+const extractable = (defs: FieldDef[]) => defs.filter((f) => f.kind !== "contact" && f.kind !== "scale" && f.mode === "always");
 
 const describeFields = (defs: FieldDef[]) =>
   extractable(defs).map(
