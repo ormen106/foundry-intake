@@ -3,7 +3,7 @@ import { aiEnabled } from "../ai/provider";
 import { extract, phrase, readiness } from "../ai/interviewer";
 import { BASE, cleanValue, displayValue, fieldDef, type FieldDef, type Fields } from "./schema";
 import {
-  hasEvidence, isActive, mergeExtracted, MIN_CONFIDENCE, missingFields, nextAction,
+  hasEvidence, isActive, isGrounded, mergeExtracted, MIN_CONFIDENCE, missingFields, nextAction,
   type Action, type IntakeState,
 } from "./controller";
 
@@ -73,6 +73,8 @@ export async function processTurn(prev: IntakeState, input: TurnInput, maxFollow
         // person wrote, halve confidence so the controller still asks the question.
         let confidence = Math.max(0, Math.min(1, e.confidence));
         if (!hasEvidence(e.quote, msg)) confidence *= 0.5;
+        // ...and the quote must actually support THIS value (a number for "people", a time word for "how often").
+        if (!isGrounded(def.key, v, e.quote, msg, def.kind)) confidence = Math.min(confidence, MIN_CONFIDENCE * 0.8);
         asFields[def.key] = { value: v, source: "ai", confidence, quote: e.quote?.slice(0, 160) };
       }
       const merged = mergeExtracted(s.fields, asFields);

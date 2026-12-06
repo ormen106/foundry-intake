@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  completeness, finalFields, hasEvidence, initialState, isComplete, mergeExtracted, nextAction, type IntakeState,
+  completeness, finalFields, hasEvidence, initialState, isComplete, isGrounded, mergeExtracted, nextAction, type IntakeState,
 } from "@/lib/intake/controller";
 import type { Fields } from "@/lib/intake/schema";
 
@@ -104,6 +104,23 @@ describe("intake controller", () => {
     const s = withFields(2, full());
     s.activated = [1, 2, 3].map((i) => ({ key: `x${i}`, reason: "r" }));
     expect(nextAction(s, 3)).toEqual({ type: "field", field: "contact" });
+  });
+
+  it("only believes a value when the quote supports that field", () => {
+    const msg = "Payroll staff spend days every month emailing managers to sign off timesheets.";
+    expect(isGrounded("frequency", "monthly", "every month", msg)).toBe(true);
+    // "Payroll staff" says nothing about how many people.
+    expect(isGrounded("people", "2-5", "Payroll staff", msg)).toBe(false);
+    expect(isGrounded("people", "2-5", "Three of us", "Three of us spend two hours")).toBe(true);
+    // Not mentioning sensitive data is not evidence there is none.
+    expect(isGrounded("data", ["none"], "timesheets", msg)).toBe(false);
+    expect(isGrounded("data", ["staff"], "staff training certificates", "We rekey staff training certificates")).toBe(true);
+    // Ask-only fields are never filled by the AI.
+    expect(isGrounded("urgency", "deadline", "before the payroll deadline", msg)).toBe(false);
+    // Free text must use the person's own words: "HR" is a guess, "Payroll" is stated.
+    expect(isGrounded("team", "HR", "Payroll staff", msg, "text")).toBe(false);
+    expect(isGrounded("team", "Payroll", "Payroll staff", msg, "text")).toBe(true);
+    expect(isGrounded("tools", "Planon", "retype them into Planon", "we retype them into Planon", "text")).toBe(true);
   });
 
   it("requires the AI's quote to appear in what the person wrote", () => {

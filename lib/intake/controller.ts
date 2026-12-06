@@ -120,6 +120,49 @@ export function hasEvidence(quote: string | undefined, message: string): boolean
   return words.filter((w) => m.includes(w)).length / words.length >= 0.6;
 }
 
+/**
+ * Fields the AI never fills from a problem description. They are about the
+ * request itself (how urgent, who will own it, where the idea came from), so
+ * only the requester can answer them. Measured: almost every AI value for these
+ * in the evaluation was a guess (e.g. urgency "soon" from nothing).
+ */
+export const ASK_ONLY_FIELDS = new Set(["urgency", "deadline", "owner", "source", "contact"]);
+
+/** "None" and "Not sure" are never inferred: not mentioning something is not evidence that it's absent. */
+const NEGATIVE = new Set(["none", "unsure", "not sure", "no"]);
+
+/**
+ * The words a quote must contain before a value for that field can be believed.
+ * A quote about "payroll staff" says nothing about how many people or how long.
+ */
+const CUES: Record<string, RegExp> = {
+  frequency: /\b(every|each|daily|weekly|monthly|annual(ly)?|yearly|termly|week|weeks|month|months|day|days|year|term|semester|season|morning|monday|tuesday|wednesday|thursday|friday|once|twice|times?|hourly|constantly|regularly)\b/,
+  people: /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|dozen|dozens|couple|few|several|both|i|me|my|myself|alone|only me|just me|whole team|all of us)\b/,
+  duration: /\b(\d+|minute|minutes|mins?|hour|hours|hrs?|half|day|days|week|seconds?|quick|quarter|an hour|morning|afternoon)\b/,
+  data: /\b(staff|employee|employees|personal|hr|payroll|salary|salaries|student|students|learner|applicant|applicants|budget|budgets|finance|financial|invoice|invoices|payment|payments|bank|supplier|suppliers|cost|costs|money|certificates?|records?|names?|addresses?|marks|grades)\b/,
+};
+
+/**
+ * Rails, part 2: is an extracted value grounded in what the person wrote?
+ * Deterministic and unit-tested. A value that fails is kept as a low-confidence
+ * hint on the card, so the question is still asked properly.
+ */
+export function isGrounded(field: string, value: string | string[], quote: string | undefined, message: string, kind?: string): boolean {
+  if (ASK_ONLY_FIELDS.has(field)) return false;
+  const values = (Array.isArray(value) ? value : [value]).map((v) => String(v).trim().toLowerCase());
+  if (!values.length || values.some((v) => NEGATIVE.has(v))) return false;
+  const q = (quote ?? "").toLowerCase();
+  const cue = CUES[field];
+  if (cue && !cue.test(q)) return false;
+  // Free-text values (team, tools) must use the person's own words, not a label the model chose.
+  if (kind === "text") {
+    const m = message.toLowerCase();
+    const words = values.join(" ").match(/[a-z0-9]{3,}/g) ?? values.join(" ").match(/[a-z0-9]{2,}/g) ?? [];
+    if (!words.length || words.filter((w) => m.includes(w.replace(/(ing|s)$/, ""))).length / words.length < 0.5) return false;
+  }
+  return true;
+}
+
 /** Keep only answers whose branch still applies (e.g. drop 'people' for one-off tasks). */
 export function finalFields(fields: Fields, defs: FieldDef[] = BASE): Fields {
   return Object.fromEntries(

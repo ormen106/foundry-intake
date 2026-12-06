@@ -2,13 +2,13 @@ import "server-only";
 import { z } from "zod";
 import { CRITERIA, type CriterionKey } from "../config";
 import { BASE, displayValue, type FieldDef, type Fields } from "../intake/schema";
-import type { Turn } from "../intake/controller";
+import { ASK_ONLY_FIELDS, type Turn } from "../intake/controller";
 import { aiObject } from "./provider";
 import { mockExtract, mockPhrase, mockReadiness } from "./mock";
 
 // The AI interviewer has exactly three narrow jobs. It never decides whether
 // the intake is complete; lib/intake/controller.ts does that.
-export const PROMPT_VERSION = "interviewer-v2";
+export const PROMPT_VERSION = "interviewer-v3";
 
 export type Extracted = { field: string; value: string; confidence: number; quote: string };
 export type ReadinessResult = {
@@ -25,7 +25,9 @@ export type ReadinessResult = {
 // Scale answers (how much / how often) are opinions: only the requester can give them.
 // Not extracted: contact; 1–5 scale answers (opinions only the requester can give);
 // "if needed" questions (they exist to be ASKED when triage needs them, so guessing them defeats the point).
-const extractable = (defs: FieldDef[]) => defs.filter((f) => f.kind !== "contact" && f.kind !== "scale" && f.mode === "always");
+// Ask-only fields (urgency, owner, source…) are about the request, not the problem: never offered to the model.
+const extractable = (defs: FieldDef[]) =>
+  defs.filter((f) => f.kind !== "contact" && f.kind !== "scale" && f.mode === "always" && !ASK_ONLY_FIELDS.has(f.key));
 
 const describeFields = (defs: FieldDef[]) =>
   extractable(defs).map(
@@ -66,7 +68,8 @@ export async function extract(message: string, target: string | null, fields: Fi
       "Only extract what the message actually says or very strongly implies. If a field is not mentioned, leave it out entirely — never fill a field with a default. " +
       "Use exactly the allowed values for choice fields (pick the value whose label matches, e.g. '2 hours' is \"1-4h\"). " +
       "The quote must be the shortest phrase (2–8 words) copied word-for-word from the latest message that states the value — never the whole message. " +
-      "If you cannot point to such a phrase, do not return the field. Urgency, owner and source are almost never stated in a problem description: only return them if explicitly said. " +
+      "If you cannot point to such a phrase, do not return the field. Never return 'none' or 'not sure': if something isn't mentioned, leave the field out. " +
+      "For team and tools, use the person's own words (e.g. 'shared inbox'), not a department you guess. For how many people, only answer if a number or 'I/me' is stated. " +
       "Confidence: 0.9 if explicit, 0.6 if implied, lower if a guess. Do not extract names or emails.",
     prompt:
       `Open fields (only these can be returned):\n${describeFields(open)}\n\nConversation so far:\n${recent(transcript)}\n\n` +

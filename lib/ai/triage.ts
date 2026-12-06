@@ -15,7 +15,7 @@ import { HOURLY_COST_GBP, hoursPerMonth } from "../scoring";
 import { aiEmbed, aiEnabled, aiObject, aiText } from "./provider";
 import { mockEmbed, mockReply, mockTriage } from "./mock";
 
-export const TRIAGE_PROMPT = "triage-v2";
+export const TRIAGE_PROMPT = "triage-v4";
 
 const REPLY_RULES =
   "Reply rules: plain British English, warm and specific, 2–4 sentences, addressed to the requester by first name. " +
@@ -98,8 +98,12 @@ export async function runTriage(id: number, at?: string) {
         "- redirect: belongs with another team, OR an existing tool already does it (then explain how in howTo).\n" +
         "- reject: impossible, or far too big for the Foundry.\n" +
         "solutionType must match: use 'Not an AI problem' ONLY when an existing tool already solves it.\n" +
-        "Fast lane: 'already_possible' if an existing tool (Excel, Copilot, Teams, Forms, an existing system feature) already solves it; " +
-        "'not_feasible' if impossible or far too big; 'wrong_team' if it belongs elsewhere (e.g. IT faults, passwords). Otherwise 'none'.\n" +
+        "Fast lane: 'already_possible' if an existing tool already solves it with no build — e.g. merging spreadsheets or removing duplicates " +
+        "(Excel Remove Duplicates, Power Query), lookups (XLOOKUP), mail merge, a simple Microsoft Form, a Teams channel, an Outlook rule, or a feature the named system already has. " +
+        "One person spending under an hour a month on a spreadsheet task is almost always 'already_possible' (outcome redirect, with how-to). " +
+        "But when many staff or students hit the problem many times a day, it is a Foundry opportunity (advance), even if a partial workaround exists. " +
+        "'not_feasible' if impossible or far too big for a small Foundry project (e.g. replacing a whole core university system, or a multi-year programme). " +
+        "'wrong_team' ONLY for IT faults, hardware, access, passwords or VPN, or work that clearly belongs to another named service. Otherwise 'none'.\n" +
         "notes: the EXPECTED BENEFIT in each category in under 12 words (e.g. service: 'Faster replies to students'), or an empty string. Never put risks or team names there.\n" +
         `Redirect options: ${settings.routes.join(", ")}.\n${REPLY_RULES} The draft reply MUST match suggestedOutcome.`,
       prompt:
@@ -135,6 +139,12 @@ export async function runTriage(id: number, at?: string) {
     let fastLaneConfidence = Math.max(0, Math.min(1, data.fastLaneConfidence));
     let draftReply = data.draftReply;
     let outcomeReason = data.outcomeReason + (data.redirectTo ? ` → ${data.redirectTo}` : "");
+    // Consistency rules (code, not prompt): the fast-lane flag must agree with the suggested outcome.
+    // Found in the Dec 2026 eval: "redirect to IT Service Desk" with no flag; "advance" while flagged "already possible".
+    if (data.suggestedOutcome === "advance") fastLane = null;
+    else if (data.suggestedOutcome === "redirect" && !fastLane) fastLane = data.howTo.trim() ? "already_possible" : "wrong_team";
+    // A near-identical open request (embeddings) is stronger evidence than the model's category.
+    if (duplicateOf && fastLane !== "wrong_team") fastLane = null;
     if (!fastLane && duplicateOf) {
       outcomeReason = `Very similar to ${refOf(duplicateOf)} (${Math.round(dup!.sim * 100)}% match) — link them rather than build twice.`;
       fastLane = "duplicate";
