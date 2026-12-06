@@ -119,11 +119,11 @@ export default function FastLane({ items: initial }: { items: FastItem[] }) {
             <span>Reply to {cur.requester.split(" ")[0]}</span>
             <span>{r.path === "ai" ? "AI draft, unedited" : r.path === "ai_edited" ? "AI draft, edited" : "AI rewrite from your instruction"}</span>
           </div>
-          <textarea ref={replyRef} value={r.text} rows={6}
+          <textarea ref={replyRef} value={r.text} rows={6} aria-label={`Reply to ${cur.requester}`}
             onChange={(e) => setReplies((x) => ({ ...x, [cur.id]: { text: e.target.value, path: r.path === "ai" ? "ai_edited" : r.path } }))}
             className={`input ai-field resize-none text-[14px] leading-relaxed ${busy === "steer" ? "opacity-60" : ""}`} />
           <div className="flex gap-2">
-            <input ref={steerRef} value={instruction} onChange={(e) => setInstruction(e.target.value)} onKeyDown={(e) => e.key === "Enter" && steer()}
+            <input ref={steerRef} value={instruction} aria-label="Instruction for an AI rewrite of the reply" onChange={(e) => setInstruction(e.target.value)} onKeyDown={(e) => e.key === "Enter" && steer()}
               placeholder="Instruction for a rewrite, e.g. mention the Power Query guide" className="input min-w-0 flex-1" />
             <button onClick={steer} disabled={!!busy} className="btn btn-secondary">{busy === "steer" ? <span className="spinner" /> : "Rewrite"}</button>
           </div>

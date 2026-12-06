@@ -88,7 +88,7 @@ export default function SettingsForm({ initial }: { initial: Settings }) {
       <div className="flex items-center gap-3">
         <button onClick={save} disabled={state === "saving"} className="btn btn-primary">{state === "saving" ? "Saving…" : "Save settings"}</button>
         {state === "saved" && <span className="text-[13px] text-muted">Saved and recorded in the audit log.</span>}
-        {!["idle", "saving", "saved"].includes(state) && <span className="text-[13px] text-rose-600">{state}</span>}
+        {!["idle", "saving", "saved"].includes(state) && <span className="text-[13px] text-rose-700">{state}</span>}
       </div>
     </div>
   );

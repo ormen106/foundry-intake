@@ -26,7 +26,7 @@ export default function ReplyBox({ token }: { token: string }) {
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); }}
         className="w-full resize-none bg-transparent px-3 py-2 text-[14px] leading-relaxed outline-none placeholder:text-faint" />
       <div className="flex items-center justify-between px-2 pb-1">
-        <span className="text-[12px] text-rose-600 dark:text-rose-400">{error}</span>
+        <span className="text-[12px] text-rose-700 dark:text-rose-400">{error}</span>
         <button onClick={send} disabled={busy || !message.trim()} className="btn btn-primary h-9">{busy ? "Sending…" : "Send reply"}</button>
       </div>
     </div>

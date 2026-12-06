@@ -15,7 +15,7 @@ export default function OppRow({ o, suggestion, replied }: { o: Opportunity; sug
           <p className="line-clamp-2 text-[14px] font-medium sm:line-clamp-1">
             {o.title}
             {replied && <span className="ml-2 text-[12px] font-normal text-accent">Reply received</span>}
-            {o.blocked && <span className="ml-2 text-[12px] font-normal text-rose-600 dark:text-rose-400">Blocked</span>}
+            {o.blocked && <span className="ml-2 text-[12px] font-normal text-rose-700 dark:text-rose-400">Blocked</span>}
           </p>
           <p className="mt-0.5 truncate text-[12px] text-muted">{meta.join(" · ")}</p>
         </div>

@@ -110,7 +110,7 @@ export default function DecisionComposer({ id, suggested, suggestedReason, draft
           </p>
         </div>
 
-        {error && <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
+        {error && <p className="text-sm text-rose-700 dark:text-rose-400">{error}</p>}
         <button onClick={send} disabled={!!busy || !reply.trim() || !rationale.trim()} className="btn btn-primary w-full">
           {busy === "sending" ? "Sending…" : `${OUTCOMES.find((o) => o.key === outcome)?.verb} and send reply`}
         </button>

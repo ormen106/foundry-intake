@@ -57,7 +57,7 @@ export default function Benefits({ id, rows, canActual, canEdit }: { id: number;
           <input value={form.gbpYear} onChange={(e) => setForm({ ...form, gbpYear: e.target.value })} placeholder="£ / year" inputMode="decimal" className="input" />
           <button onClick={add} className="btn btn-primary">Save</button>
           <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="How was it measured?" className="input sm:col-span-6" />
-          {error && <p className="text-sm text-rose-600 dark:text-rose-400 sm:col-span-6">{error}</p>}
+          {error && <p className="text-sm text-rose-700 dark:text-rose-400 sm:col-span-6">{error}</p>}
         </div>
       )}
       <table className="w-full text-[13px]">

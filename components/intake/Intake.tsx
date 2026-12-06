@@ -128,7 +128,7 @@ export default function Intake({ persona, level, defs }: { persona: Persona; lev
   }
 
   return (
-    <div className="flex flex-1 flex-col">
+    <main className="flex flex-1 flex-col">
       <div className="h-[3px] w-full bg-line" role="progressbar" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Form progress">
         <div className="h-full bg-ink transition-[width] duration-500 ease-out" style={{ width: `${Math.max(2, pct * 100)}%` }} />
       </div>
@@ -156,7 +156,7 @@ export default function Intake({ persona, level, defs }: { persona: Persona; lev
               <p className="mt-4 max-w-xl text-[16px] leading-relaxed text-muted">
                 Check the summary. Select any item to change it. A member of the Foundry team reviews every request before anything is decided.
               </p>
-              {error && <p className="mt-4 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
+              {error && <p className="mt-4 text-sm text-rose-700 dark:text-rose-400">{error}</p>}
               <div className="mt-10 flex flex-wrap items-center gap-3">
                 <button onClick={submit} disabled={!!busy} className="btn btn-primary btn-lg">{busy ? "Submitting…" : "Submit request"}</button>
                 <button onClick={back} className="btn btn-ghost">Back</button>
@@ -173,7 +173,7 @@ export default function Intake({ persona, level, defs }: { persona: Persona; lev
               <button onClick={back} disabled={!history.length && !editing} className="btn btn-ghost disabled:invisible">
                 {editing ? "Cancel" : "Back"}
               </button>
-              {error && <span className="text-rose-600 dark:text-rose-400">{error}</span>}
+              {error && <span className="text-rose-700 dark:text-rose-400">{error}</span>}
               <span className="text-[12px] text-muted tabular-nums lg:hidden">{Math.round(pct * 100)}% complete</span>
             </div>
           )}
@@ -183,7 +183,7 @@ export default function Intake({ persona, level, defs }: { persona: Persona; lev
           {s && <LiveCard state={s} defs={defs} editing={editing} onJump={(k) => !busy && setEditing(k)} />}
         </aside>
       </div>
-    </div>
+    </main>
   );
 }
 

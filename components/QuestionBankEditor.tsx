@@ -120,7 +120,7 @@ export default function QuestionBankEditor({ base, bank }: { base: FieldDef[]; b
                   {(Object.keys(MODE_LABEL) as Mode[]).map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
                 </select>
               </td>
-              <td className="px-6 py-2.5 text-right"><button onClick={() => setCustom((xs) => xs.filter((_, j) => j !== i))} className="text-[12px] text-rose-600 dark:text-rose-400">Remove</button></td>
+              <td className="px-6 py-2.5 text-right"><button onClick={() => setCustom((xs) => xs.filter((_, j) => j !== i))} className="text-[12px] text-rose-700 dark:text-rose-400">Remove</button></td>
             </tr>
           ))}
         </tbody>
@@ -142,7 +142,7 @@ export default function QuestionBankEditor({ base, bank }: { base: FieldDef[]; b
       <div className="flex items-center gap-3 border-t border-line px-6 py-4">
         <button onClick={save} disabled={state === "saving"} className="btn btn-primary">{state === "saving" ? "Saving…" : "Save questions"}</button>
         {state === "saved" && <span className="text-[13px] text-muted">Saved. Changes apply to new requests and are recorded in the audit log.</span>}
-        {state && !["saving", "saved"].includes(state) && <span className="text-[13px] text-rose-600">{state}</span>}
+        {state && !["saving", "saved"].includes(state) && <span className="text-[13px] text-rose-700">{state}</span>}
       </div>
     </section>
   );

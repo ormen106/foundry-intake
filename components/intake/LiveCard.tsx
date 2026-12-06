@@ -38,7 +38,7 @@ export default function LiveCard({ state, defs, editing, onJump }: { state: Inta
         {title ? (
           <h2 className="text-[19px] leading-snug font-semibold tracking-tight text-balance">{title.length > 120 ? title.slice(0, 117) + "…" : title}</h2>
         ) : (
-          <span className="block space-y-2"><span className="skeleton block h-4 w-full rounded" /><span className="skeleton block h-4 w-2/3 rounded" /></span>
+          <span className="block space-y-2"><span className="sr-only">Problem: not answered yet</span><span aria-hidden className="skeleton block h-4 w-full rounded" /><span aria-hidden className="skeleton block h-4 w-2/3 rounded" /></span>
         )}
       </button>
       <p className="px-5 pt-2 text-[12px] text-muted">
@@ -48,7 +48,7 @@ export default function LiveCard({ state, defs, editing, onJump }: { state: Inta
       <div className="mx-5 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-xl bg-line shadow-[0_0_0_1px_var(--line)]">
         {(["frequency", "people", "duration"] as const).map((k) => (
           <button key={k} type="button" onClick={() => onJump(k)} className={`bg-surface px-3 py-2.5 text-left transition hover:bg-sunken ${f[k]?.source === "ai" ? "ai-field" : ""}`}>
-            <span className="block text-[11px] text-muted">{fieldDef(k, defs)!.label}</span>
+            <span className="block text-[11px] text-ink-soft">{fieldDef(k, defs)!.label}</span>
             {k === "people" && once ? <span className="mt-0.5 block text-[13px] text-faint">n/a</span>
               : f[k] ? <span className="mt-0.5 block text-[13px] font-medium">{displayValue(k, f[k], defs)}</span>
               : <span className={`mt-1.5 block h-3 w-12 rounded ${asking === k ? "shimmer" : "skeleton"}`} />}

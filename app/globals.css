@@ -30,7 +30,7 @@
   --ink: #111114;
   --ink-soft: #3d3d45;
   --muted: #6b6b76;
-  --faint: #a3a3ad;
+  --faint: #6d6d78; /* WCAG 2.2 AA: at least 4.5:1 on canvas, surface and sunken (was #a3a3ad, 2.2:1) */
   --line: rgb(17 17 20 / 0.08);
   --line-strong: rgb(17 17 20 / 0.16);
   --accent: #4338ca;
@@ -52,7 +52,7 @@
   --ink: #f2f2f4;
   --ink-soft: #d0d0d6;
   --muted: #9a9aa6;
-  --faint: #5d5d68;
+  --faint: #878793; /* ≥4.5:1 on every dark surface (was #5d5d68, 2.7:1) */
   --line: rgb(255 255 255 / 0.08);
   --line-strong: rgb(255 255 255 / 0.16);
   --accent: #a5b4fc;
