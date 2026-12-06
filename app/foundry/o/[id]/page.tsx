@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { can, currentActor } from "@/lib/auth";
 import { ACTUAL_BENEFIT_STAGES, FAST_LANE, OUTCOMES } from "@/lib/config";
 import {
-  getAssessments, getBenefits, getDecisions, getFields, getIntakeLog, getMessages, getOpportunity, getSettings, getTriage, listAudit, refOf,
+  getAssessments, getBenefits, getDecisions, getFields, getIntakeLog, getMessages, getOpportunity, getReadiness, getSettings, getTriage, listAudit, refOf,
 } from "@/lib/db";
 import { getDefs } from "@/lib/questions";
 import { QUADRANT_LABEL } from "@/lib/scoring";
@@ -13,6 +13,8 @@ import Benefits from "@/components/foundry/Benefits";
 import Brief from "@/components/foundry/Brief";
 import DecisionComposer from "@/components/foundry/DecisionComposer";
 import Delivery from "@/components/foundry/Delivery";
+import Readiness from "@/components/foundry/Readiness";
+import { involvesPersonalData } from "@/lib/readiness";
 import TriagePoll, { RetriageButton } from "@/components/foundry/TriagePoll";
 import { NoAccess, StagePill, Thread, timeAgo } from "@/components/ui";
 
@@ -24,7 +26,7 @@ const ACTION_LABEL: Record<string, string> = {
   "opportunity.submitted": "Submitted", "ai.triaged": "AI assessment completed", "ai.failed": "AI assessment unavailable",
   "ai.retriage_requested": "AI assessment re-run", "ai.reply_steered": "Steered an AI reply", "assessment.scored": "Set a score",
   "decision.made": "Decided", "requester.replied": "Requester replied", "stage.moved": "Moved stage",
-  "delivery.updated": "Updated delivery", "benefit.recorded": "Recorded a benefit",
+  "delivery.updated": "Updated delivery", "benefit.recorded": "Recorded a benefit", "readiness.updated": "Updated go-live readiness",
 };
 
 export default async function OpportunityPage({ params }: PageProps<"/foundry/o/[id]">) {
@@ -43,6 +45,11 @@ export default async function OpportunityPage({ params }: PageProps<"/foundry/o/
   const awaitingRequester = o.stage === "more_info";
   const dup = o.duplicateOf ? getOpportunity(o.duplicateOf) : null;
   const lastDecision = decisions.at(-1);
+  const fields = getFields(o.id);
+  const personal = involvesPersonalData(fields);
+  const ownerAnswer = String(fields.owner?.value ?? "").trim();
+  const suggestedOwner = ownerAnswer && !/^(not sure|unsure|me|myself|none|no|i don'?t know)$/i.test(ownerAnswer) ? ownerAnswer : null;
+  const showReadiness = !["new", "more_info", "on_hold", "redirected", "rejected"].includes(o.stage);
   const meta = [o.businessArea, o.requesterName, `submitted ${timeAgo(o.createdAt)}`, o.solutionType && `likely: ${o.solutionType.toLowerCase()}`, o.quadrant && QUADRANT_LABEL[o.quadrant], o.fastLane && `fast lane: ${FAST_LANE[o.fastLane].label.toLowerCase()}`].filter(Boolean);
 
   return (
@@ -50,7 +57,7 @@ export default async function OpportunityPage({ params }: PageProps<"/foundry/o/
       <Link href="/foundry/inbox" className="text-[13px] text-muted hover:text-ink">Inbox</Link>
       <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 max-w-4xl">
-          <p className="flex items-center gap-3 text-[12px] text-muted"><span className="font-mono">{o.ref}</span><StagePill stage={o.stage} labels={settings.stageLabels} />{o.blocked && <span className="text-rose-600 dark:text-rose-400">Blocked</span>}</p>
+          <p className="flex items-center gap-3 text-[12px] text-muted"><span className="font-mono">{o.ref}</span><StagePill stage={o.stage} labels={settings.stageLabels} />{o.blocked && <span className="text-rose-700 dark:text-rose-400">Blocked</span>}</p>
           <h1 className="mt-2 text-[26px] leading-tight font-semibold tracking-tight text-balance">{o.title}</h1>
           <p className="mt-2 text-[13px] text-muted">{meta.join(" · ")}</p>
           {o.summary && <p className="mt-3 text-[14px] leading-relaxed text-ink-soft"><span className="ai-mark font-medium">AI summary: </span>{o.summary}</p>}
@@ -69,7 +76,7 @@ export default async function OpportunityPage({ params }: PageProps<"/foundry/o/
           {o.triageStatus === "pending" && <TriagePoll />}
           {o.triageStatus === "failed" && <div className="card-flat px-5 py-4 text-[13px] text-muted">No AI assessment for this request (AI switched off or unavailable). Score it manually.</div>}
           <Assessment id={o.id} rows={getAssessments(o.id)} weights={settings.weights} canEdit={can(actor.role, "assess")} />
-          <Brief fields={getFields(o.id)} log={getIntakeLog(o.id)} defs={getDefs()} />
+          <Brief fields={fields} log={getIntakeLog(o.id)} defs={getDefs()} />
           <Benefits id={o.id} rows={getBenefits(o.id)} canActual={ACTUAL_BENEFIT_STAGES.includes(o.stage)} canEdit={can(actor.role, "deliver")} />
           <section className="card p-6">
             <h2 className="mb-4 text-[15px] font-semibold">Messages</h2>
@@ -107,6 +114,7 @@ export default async function OpportunityPage({ params }: PageProps<"/foundry/o/
             </section>
           )}
           {can(actor.role, "deliver") && <Delivery id={o.id} stage={o.stage} owner={o.owner} blocked={o.blocked} blockedReason={o.blockedReason} labels={settings.stageLabels} />}
+          {showReadiness && <Readiness key={o.updatedAt} id={o.id} value={getReadiness(o.id)} personal={personal} canEdit={can(actor.role, "deliver")} suggestedOwner={suggestedOwner} />}
           <section className="card p-5 text-[13px]">
             <p className="text-[12px] text-muted">Requester</p>
             <p className="mt-1 font-medium">{o.requesterName}</p>

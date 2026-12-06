@@ -10,6 +10,7 @@ import {
 import type { Fields } from "./intake/schema";
 import type { Extra, Turn } from "./intake/controller";
 import { priority, quadrant, type Quadrant, type Scores } from "./scoring";
+import { EMPTY_READINESS, type DpiaStatus, type Readiness } from "./readiness";
 
 export type Actor = { name: string; role: Role };
 
@@ -212,6 +213,16 @@ CREATE TABLE IF NOT EXISTS embeddings (
   opportunity_id INTEGER PRIMARY KEY REFERENCES opportunities(id) ON DELETE CASCADE,
   vector TEXT NOT NULL,
   model TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS readiness (
+  opportunity_id INTEGER PRIMARY KEY REFERENCES opportunities(id) ON DELETE CASCADE,
+  business_owner TEXT,
+  tester TEXT,
+  support TEXT,
+  dpia_status TEXT,
+  dpia_note TEXT,
+  accepted_by TEXT,
+  accepted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_msg ON messages(opportunity_id);
 CREATE INDEX IF NOT EXISTS idx_audit ON audit(opportunity_id);
@@ -544,6 +555,44 @@ export const updateDelivery = db.transaction(
   },
 );
 
+// ---------- go-live readiness (business owner, tester, DPIA, acceptance) ----------
+
+export function getReadiness(id: number): Readiness {
+  const r = db.prepare(`SELECT * FROM readiness WHERE opportunity_id = ?`).get(id) as {
+    business_owner: string | null; tester: string | null; support: string | null; dpia_status: DpiaStatus | null;
+    dpia_note: string | null; accepted_by: string | null; accepted_at: string | null;
+  } | undefined;
+  return r ? {
+    businessOwner: r.business_owner, tester: r.tester, support: r.support, dpiaStatus: r.dpia_status,
+    dpiaNote: r.dpia_note, acceptedBy: r.accepted_by, acceptedAt: r.accepted_at,
+  } : EMPTY_READINESS;
+}
+
+export function listReadiness(): Map<number, Readiness> {
+  const ids = db.prepare(`SELECT opportunity_id FROM readiness`).all() as { opportunity_id: number }[];
+  return new Map(ids.map(({ opportunity_id }) => [opportunity_id, getReadiness(opportunity_id)]));
+}
+
+/** Update readiness fields. Changing the owner or tester clears any earlier acceptance. */
+export const updateReadiness = db.transaction(
+  (id: number, p: Partial<Omit<Readiness, "acceptedBy" | "acceptedAt">> & { accept?: boolean }, actor: Actor, at?: string) => {
+    const prev = getReadiness(id);
+    const next: Readiness = { ...prev, ...Object.fromEntries(Object.entries(p).filter(([k, v]) => v !== undefined && k !== "accept")) };
+    if (next.businessOwner !== prev.businessOwner || next.tester !== prev.tester) { next.acceptedBy = null; next.acceptedAt = null; }
+    if (p.accept === true) { next.acceptedBy = next.businessOwner; next.acceptedAt = at ?? now(); }
+    if (p.accept === false) { next.acceptedBy = null; next.acceptedAt = null; }
+    db.prepare(
+      `INSERT INTO readiness (opportunity_id, business_owner, tester, support, dpia_status, dpia_note, accepted_by, accepted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(opportunity_id) DO UPDATE SET business_owner = excluded.business_owner, tester = excluded.tester,
+         support = excluded.support, dpia_status = excluded.dpia_status, dpia_note = excluded.dpia_note,
+         accepted_by = excluded.accepted_by, accepted_at = excluded.accepted_at`,
+    ).run(id, next.businessOwner, next.tester, next.support, next.dpiaStatus, next.dpiaNote, next.acceptedBy, next.acceptedAt);
+    const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== prev[k as keyof Readiness]));
+    if (Object.keys(changed).length) audit(id, actor, "readiness.updated", changed, at);
+  },
+);
+
 // ---------- benefits ----------
 
 type BenefitRowDb = {
@@ -586,5 +635,5 @@ export function allEmbeddings(model: string): { id: number; vector: number[] }[]
 export function resetAll() {
   db.exec(`DELETE FROM audit; DELETE FROM benefits; DELETE FROM messages; DELETE FROM decisions; DELETE FROM assessments;
            DELETE FROM ai_triage; DELETE FROM intake_log; DELETE FROM field_values; DELETE FROM embeddings;
-           DELETE FROM opportunities; DELETE FROM settings; DELETE FROM sqlite_sequence;`);
+           DELETE FROM readiness; DELETE FROM opportunities; DELETE FROM settings; DELETE FROM sqlite_sequence;`);
 }

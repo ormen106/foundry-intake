@@ -12,11 +12,13 @@ export default function Delivery({ id, stage, owner, blocked, blockedReason, lab
   const [o, setO] = useState(owner ?? "");
   const [reason, setReason] = useState(blockedReason ?? "");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function post(path: string, body: object) {
-    setBusy(true);
-    await fetch(`/api/opportunities/${id}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    setBusy(true); setError(null);
+    const res = await fetch(`/api/opportunities/${id}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     setBusy(false);
+    if (!res.ok) setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "That didn't work.");
     router.refresh();
   }
 
@@ -29,8 +31,9 @@ export default function Delivery({ id, stage, owner, blocked, blockedReason, lab
           {STAGES.map((s) => <option key={s.key} value={s.key}>{labels[s.key] || s.label}{s.lane === "side" ? " (side lane)" : ""}</option>)}
         </select>
         {stage !== "live" && <span className="mt-1 block text-[11px] text-muted">Moving to Live sends the requester an update.</span>}
+        {error && <span role="alert" className="mt-2 block text-[12px] text-rose-700 dark:text-rose-400">{error}</span>}
       </label>
-      <label className="mt-3 block"><span className={label}>Owner</span>
+      <label className="mt-3 block"><span className={label}>Delivery owner (Foundry)</span>
         <div className="flex gap-2">
           <input value={o} onChange={(e) => setO(e.target.value)} placeholder="Engineer or project manager" className="input min-w-0 flex-1" />
           {o !== (owner ?? "") && <button disabled={busy} onClick={() => post("delivery", { owner: o })} className="btn btn-secondary">Save</button>}

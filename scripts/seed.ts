@@ -4,7 +4,8 @@
 // benefits are played out with back-dated timestamps.
 //
 // Run: npm run seed   (wipes the local database first)
-import { addBenefit, db, decide, getTriage, moveStage, resetAll, setFinalScore, updateDelivery, type Actor } from "../lib/db";
+import { addBenefit, db, decide, getTriage, moveStage, resetAll, setFinalScore, updateDelivery, updateReadiness, type Actor } from "../lib/db";
+import { involvesPersonalData } from "../lib/readiness";
 import type { Fields } from "../lib/intake/schema";
 import type { Outcome, Stage } from "../lib/config";
 import { runTriage } from "../lib/ai/triage";
@@ -124,8 +125,19 @@ async function main() {
 
     if (STAGE_PATH.includes(s.to)) {
       const steps = STAGE_PATH.slice(1, STAGE_PATH.indexOf(s.to) + 1);
+      // Go-live controls (client, 16 Nov): owner, tester and data check before build; acceptance before live.
+      const moveDays = (i: number) => Math.max(0.05, s.daysAgo - 2 - (i + 1) * ((s.daysAgo - 3) / (steps.length + 1)));
+      const at = (st: Stage) => ago(moveDays(steps.indexOf(st)) + 0.01); // just before that move
+      if (steps.includes("in_delivery")) {
+        const personal = involvesPersonalData(Object.fromEntries(Object.entries(s.f).map(([k, v]) => [k, { value: v as string | string[], source: "user" as const, confidence: 1 }])));
+        updateReadiness(o.id, {
+          businessOwner: String(s.f.owner), tester: s.who[0],
+          ...(personal ? { dpiaStatus: "done" as const, dpiaNote: "DPIA screening with the Data Protection Officer" } : {}),
+        }, priya, at("in_delivery"));
+      }
+      if (steps.includes("live")) updateReadiness(o.id, { support: "IT Service Desk, category 'AI Foundry'", accept: true }, priya, at("live"));
       steps.forEach((st, i) => {
-        const at = ago(Math.max(0.05, s.daysAgo - 2 - (i + 1) * ((s.daysAgo - 3) / (steps.length + 1))));
+        const at = ago(moveDays(i));
         moveStage(o.id, st, tomas, st === "live" ? "Good news — your solution is now live. We'll check in over the next few weeks to measure the difference it makes." : undefined, at);
       });
       if (s.owner || s.blocked) updateDelivery(o.id, { owner: s.owner ?? null, blocked: !!s.blocked, blockedReason: s.blocked ?? null }, priya);
