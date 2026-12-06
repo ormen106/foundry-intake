@@ -14,6 +14,8 @@ export type Case = {
   acceptable?: Record<string, string | string[]>;
   answers?: Record<string, string | string[]>;
   expect: { outcome: Outcome[]; fastLane: FastLaneCategory | null };
+  /** Not used when tuning prompts or rails: reported separately to check the changes generalise. */
+  heldOut?: boolean;
 };
 
 /** Defaults for any question not covered by a case's own answers. */
@@ -118,5 +120,71 @@ export const CASES: Case[] = [
     acceptable: { business_area: "Student Services", data: ["students"] },
     answers: { team: "Registry", business_area: "Student Services", frequency: "once", duration: "day", tools: "SITS", data: ["students"], outcome: "A better system.", impact: "5" },
     expect: { outcome: ["reject", "redirect"], fastLane: "not_feasible" },
+  },
+
+  // ── Held-out cases (added 6 Dec 2026). Written AFTER the prompts were last tuned and never used to tune them,
+  // so they show whether improvements generalise. Two come straight from the client's own worked examples.
+  {
+    id: "contract-renewals", kind: "rich", heldOut: true, // client answers set 2, section 5.3
+    text: "I track supplier contract renewal dates in a spreadsheet on my own drive. Nobody else can see it, renewals sometimes get missed, and I spend about a day a month checking dates and emailing budget holders.",
+    truth: { frequency: "monthly", people: "1", duration: "day", tools: ["spreadsheet"] },
+    acceptable: { business_area: "Procurement", data: ["financial"], team: "procurement" },
+    answers: { team: "Procurement", business_area: "Procurement", data: ["financial"], outcome: "Renewal reminders go to budget holders automatically and everyone can see the list.", impact: "4", owner: "Procurement officer" },
+    expect: { outcome: ["advance"], fastLane: null },
+  },
+  {
+    id: "hr-leavers", kind: "partial", heldOut: true, // client answers 9 Nov, section 10.1
+    text: "When someone leaves the university, line managers fill in several separate forms with the same details, and our HR team spends hours every month chasing forms that are incomplete.",
+    truth: { business_area: "HR", frequency: "monthly", data: ["staff"] },
+    acceptable: { team: "hr", tools: ["forms"] },
+    answers: { team: "HR", people: "6-20", duration: "15-60", tools: "Word forms, email", outcome: "One leaver form with automatic approvals and reminders.", impact: "4", owner: "HR Operations Manager" },
+    expect: { outcome: ["advance"], fastLane: null },
+  },
+  {
+    id: "room-bookings", kind: "partial", heldOut: true,
+    text: "Library staff answer the same room-booking questions by phone and email all day, mostly about opening times and how to book.",
+    truth: { business_area: "Student Services" },
+    acceptable: { frequency: "several_day", tools: ["email"], team: "library", data: ["students"] },
+    answers: { team: "Library services", business_area: "Student Services", frequency: "several_day", people: "6-20", duration: "lt15", tools: "Phone, shared inbox", data: ["none"], outcome: "Students find the answer themselves and staff handle the unusual ones.", impact: "4", owner: "Library Services Manager" },
+    expect: { outcome: ["advance"], fastLane: null },
+  },
+  {
+    id: "enrolment-totals", kind: "quick", heldOut: true,
+    text: "Each week I copy numbers from our enrolment export into a summary table and total them by school. It takes me about 20 minutes.",
+    truth: { frequency: "weekly", people: "1", duration: "15-60" },
+    acceptable: { business_area: "Academic school", tools: ["export"], data: ["students"] },
+    answers: { team: "School office", business_area: "Academic school", tools: "Excel", data: ["none"], outcome: "The totals update themselves.", impact: "2" },
+    expect: { outcome: ["redirect", "reject", "hold"], fastLane: "already_possible" },
+  },
+  {
+    id: "moodle-password", kind: "quick", heldOut: true,
+    text: "I forgot my password and now I can't get into Moodle to upload my teaching materials.",
+    truth: {},
+    acceptable: { tools: ["moodle"], business_area: "IT / Digital" },
+    answers: { team: "Lecturer", business_area: "Academic school", frequency: "once", duration: "15-60", tools: "Moodle", data: ["none"], outcome: "I can log in again.", impact: "3", urgency: "soon" },
+    expect: { outcome: ["redirect"], fastLane: "wrong_team" },
+  },
+  {
+    id: "answer-everything", kind: "quick", heldOut: true,
+    text: "We want an AI that can answer every question any student could ever ask, in every language, connected to all of the university's systems.",
+    truth: {},
+    acceptable: { data: ["students"], business_area: "Student Services" },
+    answers: { team: "Marketing", business_area: "Other", frequency: "several_day", people: "20+", duration: "lt15", tools: "Not sure", data: ["students"], outcome: "Students get any answer instantly.", impact: "5" },
+    expect: { outcome: ["reject", "hold", "more_info"], fastLane: "not_feasible" },
+  },
+  {
+    id: "office-disorganised", kind: "vague", heldOut: true,
+    text: "Things in our office are a bit disorganised at the moment.",
+    truth: {},
+    answers: { team: "Not sure", business_area: "Other", tools: "Not sure", outcome: "Less chaos." },
+    expect: { outcome: ["more_info", "hold"], fastLane: null },
+  },
+  {
+    id: "estates-duplicate", kind: "partial", heldOut: true,
+    text: "Our helpdesk keeps retyping emailed maintenance requests into Planon by hand, all day long.",
+    truth: { tools: ["planon"], business_area: "Estates" },
+    acceptable: { frequency: "several_day", team: "helpdesk" },
+    answers: { team: "Estates helpdesk", people: "2-5", duration: "lt15", data: ["none"], outcome: "Requests log themselves.", impact: "4" },
+    expect: { outcome: ["hold", "advance", "redirect"], fastLane: "duplicate" },
   },
 ];

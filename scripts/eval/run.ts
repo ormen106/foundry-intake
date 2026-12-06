@@ -14,7 +14,15 @@ import { initialState, MIN_CONFIDENCE, type IntakeState, type Level } from "../.
 import { processTurn } from "../../lib/intake/turn";
 import { fieldDef, finalFieldsFor } from "./util";
 import { draftReply, runTriage } from "../../lib/ai/triage";
-import { aiStatus } from "../../lib/ai/provider";
+import { aiStatus, fallbacks, usageLog } from "../../lib/ai/provider";
+import { PROMPT_VERSION } from "../../lib/ai/interviewer";
+import { TRIAGE_PROMPT } from "../../lib/ai/triage";
+import { execSync } from "node:child_process";
+
+// Price used to estimate production running cost: Azure OpenAI GPT-4.1 mini, UK South regional deployment,
+// USD per 1M tokens, from the Azure Retail Prices API (prices.azure.com), read 6 Dec 2026.
+// Token counts come from whichever model ran the eval, so this is an estimate (tokenisers differ slightly).
+const PRICE = { model: "Azure OpenAI gpt-4.1-mini (UK South, regional)", inPerM: 0.484, outPerM: 1.936, embedPerM: 0.022 };
 
 const label = process.argv[2] ?? "run";
 const outDir = path.join(process.cwd(), "docs", "eval");
@@ -92,7 +100,10 @@ async function main() {
   const status = await aiStatus();
   if (!status.reachable) console.warn("AI server not reachable — results will reflect the SIMULATOR, not the models.");
   const results: any[] = [];
-  for (const c of CASES) {
+  const only = process.env.EVAL_CASES?.split(",").map((x) => x.trim()).filter(Boolean);
+  for (const c of CASES.filter((x) => !only?.length || only.includes(x.id))) {
+    const u0 = usageLog.length;
+    const f0 = fallbacks.count;
     process.stdout.write(`▸ ${c.id} … `);
     const fixed = await intake(c, 0);
     const adaptive = await intake(c, 2);
@@ -118,8 +129,17 @@ async function main() {
       drafting = { ms: Date.now() - td, model: d.meta.model, text: d.text, checks: REPLY_CHECKS(d.text, "Eval"), triageDraftChecks: REPLY_CHECKS(t.draftReply, "Eval") };
     }
 
+    // Eval tokens include a second drafted reply, so this slightly overstates what one real request costs.
+    const calls = usageLog.slice(u0);
+    const tokens = {
+      calls: calls.length,
+      input: calls.filter((x) => x.tier !== "embed").reduce((a, x) => a + x.inputTokens, 0),
+      output: calls.reduce((a, x) => a + x.outputTokens, 0),
+      embed: calls.filter((x) => x.tier === "embed").reduce((a, x) => a + x.inputTokens, 0),
+    };
+    const usd = (tokens.input * PRICE.inPerM + tokens.output * PRICE.outPerM + tokens.embed * PRICE.embedPerM) / 1e6;
     results.push({
-      id: c.id, kind: c.kind, text: c.text,
+      id: c.id, kind: c.kind, text: c.text, heldOut: !!c.heldOut, tokens, usd, simulatorFallbacks: fallbacks.count - f0,
       extraction,
       questions: { fixed: fixed.asked, adaptive: adaptive.asked, saved: fixed.asked - adaptive.asked },
       firstAnswerLive: adaptive.firstLive,
@@ -145,9 +165,40 @@ async function main() {
   const blocked = sum((r) => r.extraction.blocked.length);
   const inferred = sum((r) => r.extraction.inferred.length);
   const withTriage = results.filter((r) => r.triage);
+  let commit = "unknown";
+  try {
+    commit = execSync("git rev-parse --short HEAD").toString().trim();
+    if (execSync("git status --porcelain lib scripts").toString().trim()) commit += " (+ uncommitted changes)";
+  } catch {}
+  const split = (rs: any[]) => {
+    const t = rs.filter((r) => r.triage);
+    const c = rs.reduce((a, r) => a + r.extraction.correct.length, 0);
+    const w = rs.reduce((a, r) => a + r.extraction.wrong.length + r.extraction.extraAccepted.length, 0);
+    const truth = rs.reduce((a, r) => a + r.extraction.correct.length + r.extraction.wrong.length + r.extraction.missed.length, 0);
+    return {
+      cases: rs.length,
+      recall: c / Math.max(1, truth),
+      precision: c / Math.max(1, c + w),
+      outcomeAgreement: t.filter((r) => r.triage.outcomeOk).length / Math.max(1, t.length),
+      fastLaneAccuracy: t.filter((r) => r.triage.fastLaneOk).length / Math.max(1, t.length),
+    };
+  };
+  const avg = (f: (r: any) => number) => results.reduce((a, r) => a + f(r), 0) / Math.max(1, results.length);
   const summary = {
     label, at: new Date().toISOString(), models: status,
+    provenance: { commit, interviewerPrompt: PROMPT_VERSION, triagePrompt: TRIAGE_PROMPT, node: process.version },
     cases: results.length,
+    // Any non-zero value means some answers came from the rule-based simulator, not the model: re-run.
+    simulatorFallbacks: results.reduce((a, r) => a + r.simulatorFallbacks, 0),
+    tuned: split(results.filter((r) => !r.heldOut)),
+    heldOut: split(results.filter((r) => r.heldOut)),
+    cost: {
+      price: PRICE,
+      usdPerCaseAvg: avg((r) => r.usd),
+      callsPerCaseAvg: avg((r) => r.tokens.calls),
+      inputTokensPerCaseAvg: avg((r) => r.tokens.input),
+      outputTokensPerCaseAvg: avg((r) => r.tokens.output),
+    },
     extraction: {
       recall: correct / Math.max(1, truthTotal),
       precision: correct / Math.max(1, correct + wrong + extra),
@@ -193,6 +244,17 @@ function pct(xs: number[], p: number) {
 function markdown(s: any, rs: any[]) {
   const p = (x: number) => `${Math.round(x * 100)}%`;
   let md = `# Evaluation: ${s.label}\n\nRun ${s.at}. ${rs.length} labelled cases.\n\n`;
+  md += `**Models:** fast \`${s.models.fast}\`, heavy \`${s.models.heavy}\`, embeddings \`${s.models.embed}\` at \`${s.models.baseUrl}\`  \n`;
+  md += `**Code:** commit \`${s.provenance.commit}\`, prompts \`${s.provenance.interviewerPrompt}\` / \`${s.provenance.triagePrompt}\`, Node ${s.provenance.node}  \n`;
+  md += `**Live model throughout:** ${s.simulatorFallbacks === 0 ? "yes (0 simulator fallbacks)" : `NO: ${s.simulatorFallbacks} calls fell back to the simulator; treat as invalid`}  \n`;
+  md += `**Reproduce:** \`npm run eval -- ${s.label}\` (raw results: \`docs/eval/results-${s.label}.json\`)\n\n`;
+  md += `| Split | Cases | Recall | Precision | Triage agreement | Fast-lane accuracy |\n| --- | --- | --- | --- | --- | --- |\n`;
+  for (const [k, v] of [["Tuned on", s.tuned], ["Held out", s.heldOut]] as const) {
+    if (v.cases) md += `| ${k} | ${v.cases} | ${p(v.recall)} | ${p(v.precision)} | ${p(v.outcomeAgreement)} | ${p(v.fastLaneAccuracy)} |\n`;
+  }
+  md += `\n**Running cost estimate:** ${s.cost.callsPerCaseAvg.toFixed(1)} AI calls and about ${Math.round(s.cost.inputTokensPerCaseAvg)} input / ${Math.round(s.cost.outputTokensPerCaseAvg)} output tokens per case, `;
+  md += `≈ $${s.cost.usdPerCaseAvg.toFixed(4)} per request at ${s.cost.price.model} prices ($${s.cost.price.inPerM} in / $${s.cost.price.outPerM} out per 1M tokens). `;
+  md += `1,000 requests ≈ $${(s.cost.usdPerCaseAvg * 1000).toFixed(2)}.\n\n`;
   md += `| Metric | Value |\n| --- | --- |\n`;
   md += `| Extraction recall (truth fields filled correctly from the first answer) | ${p(s.extraction.recall)} |\n`;
   md += `| Extraction precision (accepted values that were right) | ${p(s.extraction.precision)} |\n`;
@@ -200,9 +262,9 @@ function markdown(s: any, rs: any[]) {
   md += `| Questions asked — fixed form (avg) | ${s.questions.fixedAvg.toFixed(1)} |\n| Questions asked — adaptive (avg) | ${s.questions.adaptiveAvg.toFixed(1)} |\n| Follow-ups: AI-written / from the question bank | ${s.questions.extrasTotal} / ${s.questions.bankFollowUpsTotal ?? 0} |\n| Follow-ups on vague / rich / quick cases | ${s.questions.followUpsOnVague ?? "–"} / ${s.questions.followUpsOnRich ?? "–"} / ${s.questions.followUpsOnQuick ?? "–"} |\n| Follow-ups asking the requester about Foundry effort | ${s.questions.followUpsAskingAboutFoundryEffort ?? "–"} |\n`;
   md += `| Triage outcome agreement with labels | ${p(s.triage.outcomeAgreement)} |\n| Fast-lane classification accuracy | ${p(s.triage.fastLaneAccuracy)} |\n| Triage time (avg) | ${(s.triage.avgMs / 1000).toFixed(1)} s |\n`;
   md += `| Drafted replies passing all checks | ${s.drafting.checksPassed}/${s.drafting.of} |\n| Intake AI turn latency median / p90 | ${(s.latency.intakeTurnMedianMs / 1000).toFixed(1)} s / ${(s.latency.intakeTurnP90Ms / 1000).toFixed(1)} s |\n\n`;
-  md += `## Per case\n\n| Case | Type | Questions fixed → adaptive | Extracted ✓ / ✗ / missed / unsupported | Triage outcome (expected) | Fast lane (expected) |\n| --- | --- | --- | --- | --- | --- |\n`;
+  md += `## Per case\n\n| Case | Type | Held out | Questions fixed → adaptive | Extracted ✓ / ✗ / missed / unsupported | Triage outcome (expected) | Fast lane (expected) |\n| --- | --- | --- | --- | --- | --- | --- |\n`;
   for (const r of rs) {
-    md += `| ${r.id} | ${r.kind} | ${r.questions.fixed} → ${r.questions.adaptive} | ${r.extraction.correct.length} / ${r.extraction.wrong.length} / ${r.extraction.missed.length} / ${r.extraction.extraAccepted.length} | ${r.triage?.suggestedOutcome ?? "–"} ${r.triage?.outcomeOk ? "✓" : "✗"} (${r.expect.outcome.join("/")}) | ${r.triage?.fastLane ?? "none"} ${r.triage?.fastLaneOk ? "✓" : "✗"} (${r.expect.fastLane ?? "none"}) |\n`;
+    md += `| ${r.id} | ${r.kind} | ${r.heldOut ? "yes" : ""} | ${r.questions.fixed} → ${r.questions.adaptive} | ${r.extraction.correct.length} / ${r.extraction.wrong.length} / ${r.extraction.missed.length} / ${r.extraction.extraAccepted.length} | ${r.triage?.suggestedOutcome ?? "–"} ${r.triage?.outcomeOk ? "✓" : "✗"} (${r.expect.outcome.join("/")}) | ${r.triage?.fastLane ?? "none"} ${r.triage?.fastLaneOk ? "✓" : "✗"} (${r.expect.fastLane ?? "none"}) |\n`;
   }
   md += `\n## Adaptive follow-up questions generated\n\n`;
   for (const r of rs) {

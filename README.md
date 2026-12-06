@@ -31,7 +31,14 @@ npm run seed      # loads ~20 demo opportunities (wipes the local DB). Run with 
 npm run dev       # http://localhost:3000
 ```
 
-### AI: local models, swappable
+### AI: swappable (local, hosted test model, or Azure OpenAI)
+
+Any OpenAI-compatible endpoint works; set it in `.env.local` (see `.env.example`). Tested with:
+- **Local (Ollama)**, below: nothing leaves the laptop.
+- **Google Gemini API** (hosted, faster): `AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, plus `AI_API_KEY` and Gemini model names. **Invented test data only.**
+- **Azure OpenAI** (production target): see `.env.example`.
+
+### Local models
 
 By default the app talks to **Ollama** on `http://localhost:11434` using an OpenAI-compatible API:
 
@@ -50,8 +57,9 @@ ollama pull gemma4 && ollama pull gpt-oss:20b && ollama pull qwen3-embedding
 ## Quality
 
 ```bash
-npm test          # 34 unit tests: intake controller, question bank, scoring, benefit totals, validation
-npm run eval -- mylabel   # AI evaluation against 12 labelled cases (needs local models, ~10 min)
+npm test          # 35 unit tests: intake controller, grounding rails, question bank, scoring, benefit totals, validation
+npm run eval -- mylabel   # AI evaluation against 20 labelled cases (12 tuned + 8 held out); uses whatever AI .env.local points at
+EVAL_CASES=excel-merge,vpn-problem npm run eval -- quick   # run only some cases
 npm run lint
 npx next build
 ```
