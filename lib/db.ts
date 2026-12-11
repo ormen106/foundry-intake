@@ -102,7 +102,15 @@ export type TriageRecord = {
   createdAt: string;
 };
 
-const DB_PATH = process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "foundry.db");
+// On Vercel the deployment is read-only, so the demo database seeded at build
+// time (data/demo.db) is copied to /tmp on first use. Each server instance gets
+// its own copy, which resets when the instance is recycled: fine for a demo.
+const SEED_DB = path.join(process.cwd(), "data", "demo.db");
+const DB_PATH =
+  process.env.DATABASE_PATH ??
+  (process.env.VERCEL
+    ? process.env.NEXT_PHASE === "phase-production-build" ? SEED_DB : path.join("/tmp", "foundry.db")
+    : path.join(process.cwd(), "data", "foundry.db"));
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS opportunities (
@@ -231,6 +239,7 @@ CREATE INDEX IF NOT EXISTS idx_benefits ON benefits(opportunity_id);
 
 function open() {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  if (process.env.VERCEL && !fs.existsSync(DB_PATH) && fs.existsSync(SEED_DB)) fs.copyFileSync(SEED_DB, DB_PATH);
   const d = new Database(DB_PATH);
   d.pragma("journal_mode = WAL");
   d.pragma("foreign_keys = ON");
