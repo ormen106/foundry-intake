@@ -51,3 +51,8 @@ next-env.d.ts
 
 # editor
 *.code-workspace
+
+# team working documents (kept local, not published)
+/docs/
+AGENTS.md
+CLAUDE.md

@@ -66,16 +66,6 @@ npx next build
 
 Light and dark themes follow the system setting; the header toggle overrides it.
 
-Manual end-to-end checks are recorded in [`docs/TEST-LOG.md`](docs/TEST-LOG.md).
-
-## Read next
-
-- [`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md): plain-English walkthrough of every module, for anyone asked to explain it
-- [`docs/SUMMARY.md`](docs/SUMMARY.md): what it is, in one page
-- [`docs/AI-DESIGN.md`](docs/AI-DESIGN.md): how the AI is used, its guardrails and limitations
-- [`docs/EVALUATION.md`](docs/EVALUATION.md): measured AI performance, before and after fixes
-- [`docs/OVERVIEW-AMENDMENTS.md`](docs/OVERVIEW-AMENDMENTS.md): suggested changes to the team's Project Overview
-
 ## Not production-ready (by design)
 
 - **No real sign-in:** the role switcher is a demo stand-in for Entra SSO.
