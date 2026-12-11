@@ -5,12 +5,14 @@
 // add their own (Admin → Questions). Everything here is plain data, so the
 // bank can be stored, edited and sent to the browser.
 import { BUSINESS_AREAS, type CriterionKey } from "../config";
+import { amountText, type Amount } from "./amount";
 
 export type FieldKind = "text" | "choice" | "multi" | "scale" | "date" | "contact";
 export type Option = { value: string; label: string };
 export type ScaleLabels = { low: string; high: string };
 /** always: asked every time · if_needed: asked when triage would be unsure (or when AI is off) · off: never */
-export type Mode = "always" | "if_needed" | "off";
+/** always: asked in the form · if_needed: asked when triage would be unsure · later: asked after sending · off. */
+export type Mode = "always" | "if_needed" | "later" | "off";
 /** Show a field only when another field has (or lacks) a value. */
 export type Cond = { field: string; is?: string; not?: string; includesAny?: string[] };
 
@@ -19,6 +21,8 @@ export type FieldValue = {
   source: "user" | "ai" | "confirmed";
   confidence: number; // 0–1
   quote?: string; // the requester's words the AI based this on
+  /** The exact number the person gave (how often / how many / how long). `value` then holds its band. */
+  amount?: Amount;
 };
 export type Fields = Record<string, FieldValue>;
 
@@ -52,6 +56,23 @@ export const BASE_FIELDS: FieldDef[] = [
     help: "Describe what happens today and what goes wrong. You don't need to suggest a solution.",
     placeholder: "e.g. Every Monday three of us copy enrolment numbers from separate spreadsheets into one report…",
     extractHint: "The core problem or task in one or two sentences, in the requester's words.",
+  },
+  {
+    key: "shape", label: "Kind of task", kind: "choice", required: false, mode: "always",
+    question: "What's it most like?",
+    help: "Pick the closest. 'Something else' is fine.",
+    options: [
+      { value: "moving_data", label: "Moving information between systems" },
+      { value: "answering", label: "Answering the same questions" },
+      { value: "chasing", label: "Chasing approvals or sign-offs" },
+      { value: "documents", label: "Writing similar documents" },
+      { value: "finding", label: "Finding information" },
+      { value: "other", label: "Something else" },
+    ],
+    extractHint:
+      "The kind of task. moving_data = copying, re-keying or moving data between spreadsheets or systems; answering = replying to repeated questions or enquiries; " +
+      "chasing = chasing people for approvals, sign-offs or returns; documents = writing similar letters, reports or documents; finding = searching for information spread across places. " +
+      "Only if clear; never 'other'.",
   },
   {
     key: "team", label: "Team affected", kind: "text", required: true, mode: "always", locked: true,
@@ -160,6 +181,166 @@ export const BASE_FIELDS: FieldDef[] = [
     ],
     extractHint: "Who mainly benefits.",
   },
+  // Questions for one kind of task (see 'shape'). Asked when triage would be unsure about their criterion, or to everyone with follow-ups off.
+  {
+    key: "md_layout", label: "Layout changes", kind: "choice", required: true, mode: "if_needed", criterion: "complexity",
+    when: { field: "shape", is: "moving_data" },
+    question: "Does the layout of the information change from one time to the next?",
+    options: [
+      { value: "no", label: "No, it's always the same" },
+      { value: "sometimes", label: "Sometimes" },
+      { value: "often", label: "Often" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "md_users", label: "Who uses the result", kind: "choice", required: true, mode: "if_needed", criterion: "strategic",
+    when: { field: "shape", is: "moving_data" },
+    question: "Who uses the finished result?",
+    options: [
+      { value: "team", label: "My team" },
+      { value: "departments", label: "Other departments" },
+      { value: "leadership", label: "Senior leadership" },
+      { value: "students", label: "Students" },
+      { value: "external", label: "External partners or regulators" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "ans_volume", label: "Questions a week", kind: "choice", required: true, mode: "if_needed", criterion: "benefit",
+    when: { field: "shape", is: "answering" },
+    question: "Roughly how many of these questions come in a week?",
+    options: [
+      { value: "lt10", label: "Fewer than 10" },
+      { value: "10-50", label: "10 – 50" },
+      { value: "50-200", label: "50 – 200" },
+      { value: "200+", label: "More than 200" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "ans_repeat", label: "Same questions", kind: "choice", required: true, mode: "if_needed", criterion: "complexity",
+    when: { field: "shape", is: "answering" },
+    question: "Are most of them the same handful of questions?",
+    options: [
+      { value: "mostly", label: "Yes, mostly the same" },
+      { value: "half", label: "About half" },
+      { value: "varied", label: "No, they vary a lot" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "ans_written", label: "Answers written down", kind: "choice", required: true, mode: "if_needed", criterion: "complexity",
+    when: { field: "shape", is: "answering" },
+    question: "Are the answers written down anywhere?",
+    options: [
+      { value: "one_place", label: "Yes, in one place" },
+      { value: "scattered", label: "Partly, in several places" },
+      { value: "heads", label: "No, people just know them" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "ans_who", label: "Who asks", kind: "choice", required: true, mode: "if_needed", criterion: "strategic",
+    when: { field: "shape", is: "answering" },
+    question: "Who mostly asks?",
+    options: [
+      { value: "students", label: "Students" },
+      { value: "applicants", label: "Applicants" },
+      { value: "staff", label: "Staff" },
+      { value: "external", label: "People outside the university" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "ch_signoffs", label: "Sign-offs", kind: "choice", required: true, mode: "if_needed", criterion: "complexity",
+    when: { field: "shape", is: "chasing" },
+    question: "How many people need to sign off each one?",
+    options: [
+      { value: "1", label: "One" },
+      { value: "2-3", label: "Two or three" },
+      { value: "4+", label: "Four or more" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "ch_late", label: "When it's late", kind: "choice", required: true, mode: "if_needed", criterion: "benefit",
+    when: { field: "shape", is: "chasing" },
+    question: "What happens when it's late?",
+    options: [
+      { value: "minor", label: "Nothing serious" },
+      { value: "delays", label: "Delays for students or staff" },
+      { value: "risk", label: "Money, compliance or reputation is at risk" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "ch_tracking", label: "Tracking who's late", kind: "choice", required: true, mode: "if_needed", criterion: "complexity",
+    when: { field: "shape", is: "chasing" },
+    question: "How do you know who is late today?",
+    options: [
+      { value: "spreadsheet", label: "A spreadsheet" },
+      { value: "email", label: "Searching email" },
+      { value: "memory", label: "We remember" },
+      { value: "system", label: "A system tells us" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "doc_repeat", label: "Repeated text", kind: "choice", required: true, mode: "if_needed", criterion: "benefit",
+    when: { field: "shape", is: "documents" },
+    question: "How much of each document is the same text?",
+    options: [
+      { value: "most", label: "Almost all of it" },
+      { value: "half", label: "About half" },
+      { value: "little", label: "Very little" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "doc_template", label: "Template", kind: "choice", required: true, mode: "if_needed", criterion: "complexity",
+    when: { field: "shape", is: "documents" },
+    question: "Is there a template today?",
+    options: [
+      { value: "yes", label: "Yes" },
+      { value: "partly", label: "Partly" },
+      { value: "no", label: "No" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "doc_check", label: "Checked before sending", kind: "choice", required: true, mode: "if_needed", criterion: "complexity",
+    when: { field: "shape", is: "documents" },
+    question: "Does someone check each one before it goes out?",
+    options: [
+      { value: "always", label: "Yes, always" },
+      { value: "sometimes", label: "Sometimes" },
+      { value: "no", label: "No" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "find_places", label: "Places to look", kind: "choice", required: true, mode: "if_needed", criterion: "benefit",
+    when: { field: "shape", is: "finding" },
+    question: "How many places do you have to look?",
+    options: [
+      { value: "1-2", label: "One or two" },
+      { value: "3-5", label: "Three to five" },
+      { value: "6+", label: "Six or more" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
+  {
+    key: "find_latest", label: "Latest version", kind: "choice", required: true, mode: "if_needed", criterion: "complexity",
+    when: { field: "shape", is: "finding" },
+    question: "How do you know you've found the latest version?",
+    options: [
+      { value: "clear", label: "It's always clear" },
+      { value: "ask", label: "We check with colleagues" },
+      { value: "unsure", label: "Often we can't be sure" },
+    ],
+    extractHint: "Only if clearly stated.",
+  },
   {
     key: "urgency", label: "Urgency", kind: "choice", required: true, mode: "always", locked: true,
     question: "Is there a deadline?",
@@ -171,13 +352,13 @@ export const BASE_FIELDS: FieldDef[] = [
     extractHint: "none | soon | deadline.",
   },
   {
-    key: "deadline", label: "Deadline", kind: "date", required: true, mode: "always", locked: true,
+    key: "deadline", label: "Deadline", kind: "date", required: true, mode: "later", locked: true,
     question: "What's the date?",
     when: { field: "urgency", is: "deadline" },
     extractHint: "A date in YYYY-MM-DD if a fixed deadline is given.",
   },
   {
-    key: "owner", label: "Business owner", kind: "text", required: true, mode: "always", locked: true,
+    key: "owner", label: "Business owner", kind: "text", required: true, mode: "later", locked: true,
     question: "Who could own the solution in your area?",
     help: "A name or job role. 'Not sure' is fine.",
     extractHint: "A person or role who could own the solution day to day.",
@@ -189,7 +370,7 @@ export const BASE_FIELDS: FieldDef[] = [
     extractHint: "A person or role who could test a solution.",
   },
   {
-    key: "source", label: "Source", kind: "choice", required: true, mode: "always", locked: true,
+    key: "source", label: "Source", kind: "choice", required: true, mode: "later", locked: true,
     question: "How did this idea come up?",
     options: [
       { value: "individual", label: "My own idea" },
@@ -269,6 +450,7 @@ export function optionLabel(key: string, v: string, defs: FieldDef[] = BASE): st
 export function displayValue(key: string, fv?: FieldValue, defs: FieldDef[] = BASE): string {
   if (!fv) return "";
   const v = fv.value;
+  if (fv.amount && !Array.isArray(v)) return amountText(key, fv.amount);
   if (key === "contact" && Array.isArray(v)) return v.filter(Boolean).join(" · ");
   if (Array.isArray(v)) return v.map((x) => optionLabel(key, x, defs)).join(", ");
   const def = fieldDef(key, defs);

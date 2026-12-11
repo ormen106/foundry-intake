@@ -7,8 +7,9 @@ import {
 } from "../config";
 import {
   allEmbeddings, getFields, getIntakeLog, getOpportunity, getSettings, listOpportunities,
-  markTriageFailed, refOf, saveEmbedding, saveTriage, type TriageInput,
+  listAsks, markTriageFailed, refOf, saveEmbedding, saveTriage, type TriageInput,
 } from "../db";
+import { maybeClarify } from "./ask";
 import { displayValue, type Fields } from "../intake/schema";
 import { getDefs } from "../questions";
 import { HOURLY_COST_GBP, hoursPerMonth } from "../scoring";
@@ -52,6 +53,24 @@ const triageSchema = z.object({
   draftReply: z.string(),
 });
 
+/** The words a request is compared on: the problem and the desired outcome. */
+export const similarText = (f: Fields) => `${f.problem?.value ?? ""}\n${f.outcome?.value ?? ""}`;
+
+/**
+ * The most similar open request, by meaning (embeddings; a bag-of-words simulator when AI is unavailable).
+ * Used by triage to flag duplicates, and by the intake to offer "join it" before sending.
+ */
+export async function findSimilar(text: string, excludeId?: number) {
+  const { vector, model } = await aiEmbed(text, () => mockEmbed(text));
+  const open = new Set(listOpportunities().filter((o) => !["closed", "rejected"].includes(o.stage) && o.id !== excludeId).map((o) => o.id));
+  const threshold = model.startsWith("simulator") ? 0.55 : 0.82;
+  const best = allEmbeddings(model)
+    .filter((e) => open.has(e.id) && e.vector.length === vector.length)
+    .map((e) => ({ id: e.id, sim: cosineSimilarity(vector, e.vector) }))
+    .sort((a, b) => b.sim - a.sim)[0];
+  return { match: best && best.sim >= threshold ? best : null, vector, model };
+}
+
 /** Runs after submission (in the background). Never sends anything: it only prepares suggestions. */
 export async function runTriage(id: number, at?: string) {
   const opp = getOpportunity(id);
@@ -65,19 +84,17 @@ export async function runTriage(id: number, at?: string) {
     log.forEach((t, i) => {
       if (t.extra && log[i + 1]?.role === "user") extras.push({ q: t.text, a: log[i + 1].text });
     });
+    // Answers to questions written for this request after sending (bank answers are already in the record).
+    for (const a of listAsks(id)) for (const q of a.questions) {
+      const ans = a.answers?.find((x) => x.id === q.id);
+      if (!q.key && ans) extras.push({ q: q.title, a: ans.value });
+    }
     const hours = hoursPerMonth(f);
 
     // Duplicate check via embeddings.
-    const text = `${f.problem?.value ?? ""}\n${f.outcome?.value ?? ""}`;
-    const { vector, model: embedModel } = await aiEmbed(text, () => mockEmbed(text));
+    const { match, vector, model: embedModel } = await findSimilar(similarText(f), id);
     saveEmbedding(id, vector, embedModel);
-    const open = new Set(listOpportunities().filter((o) => !["closed", "rejected"].includes(o.stage) && o.id !== id).map((o) => o.id));
-    const threshold = embedModel.startsWith("simulator") ? 0.55 : 0.82;
-    const dup = allEmbeddings(embedModel)
-      .filter((e) => open.has(e.id) && e.vector.length === vector.length)
-      .map((e) => ({ id: e.id, sim: cosineSimilarity(vector, e.vector) }))
-      .sort((a, b) => b.sim - a.sim)[0];
-    const duplicateOf = dup && dup.sim >= threshold ? dup.id : null;
+    const duplicateOf = match?.id ?? null;
 
     const t0 = Date.now();
     const first = opp.requesterName.split(" ")[0];
@@ -146,9 +163,9 @@ export async function runTriage(id: number, at?: string) {
     // A near-identical open request (embeddings) is stronger evidence than the model's category.
     if (duplicateOf && fastLane !== "wrong_team") fastLane = null;
     if (!fastLane && duplicateOf) {
-      outcomeReason = `Very similar to ${refOf(duplicateOf)} (${Math.round(dup!.sim * 100)}% match) — link them rather than build twice.`;
+      outcomeReason = `Very similar to ${refOf(duplicateOf)} (${Math.round(match!.sim * 100)}% match) — link them rather than build twice.`;
       fastLane = "duplicate";
-      fastLaneConfidence = Math.min(0.95, dup!.sim);
+      fastLaneConfidence = Math.min(0.95, match!.sim);
       draftReply = `Hi ${first}, thanks for this. A very similar request is already with us (${refOf(duplicateOf)}), so we've linked yours to it and will keep you updated as that progresses.`;
     }
     if (fastLane && fastLaneConfidence < settings.fastLaneThreshold) fastLane = null;
@@ -182,6 +199,7 @@ export async function runTriage(id: number, at?: string) {
       { model: meta.model, promptVersion: TRIAGE_PROMPT, ms: Date.now() - t0 },
       at,
     );
+    if (settings.ai.clarify) await maybeClarify(id, data.suggestedOutcome, fastLane).catch((e) => console.error("[clarify]", e));
   } catch (e) {
     console.error("[triage]", e);
     markTriageFailed(id, String((e as Error).message ?? e));

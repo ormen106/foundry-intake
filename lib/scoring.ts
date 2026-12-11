@@ -3,6 +3,7 @@
 // priority and totals so the method is transparent and testable.
 import { CRITERIA, type CriterionKey, type BenefitCategory } from "./config";
 import type { Fields } from "./intake/schema";
+import { minutesOf, runsPerMonth } from "./intake/amount";
 
 export type Scores = Partial<Record<CriterionKey, number>>;
 
@@ -42,14 +43,30 @@ const RUNS_PER_MONTH: Record<string, number> = { several_day: 60, daily: 21, wee
 const PEOPLE: Record<string, number> = { "1": 1, "2-5": 3, "6-20": 12, "20+": 30 };
 const MINUTES: Record<string, number> = { lt15: 10, "15-60": 35, "1-4h": 150, day: 300 };
 
-/** Hours per month the task costs today, from intake answers. Null for one-offs. */
-export function hoursPerMonth(f: Fields): number | null {
+/** Hours a month the task costs today, unrounded. Uses exact amounts when given, else the band. Null for one-offs. */
+function rawHoursPerMonth(f: Fields): number | null {
   const freq = String(f.frequency?.value ?? "");
   if (!freq || freq === "once") return null;
-  const mins = MINUTES[String(f.duration?.value)] ?? 0;
-  const people = PEOPLE[String(f.people?.value)] ?? 1;
-  return Math.round(((RUNS_PER_MONTH[freq] ?? 0) * people * mins) / 60);
+  const runs = f.frequency?.amount ? runsPerMonth(f.frequency.amount) : RUNS_PER_MONTH[freq] ?? 0;
+  const people = f.people?.amount ? f.people.amount.n : PEOPLE[String(f.people?.value)] ?? 1;
+  const mins = f.duration?.amount ? minutesOf(f.duration.amount) : MINUTES[String(f.duration?.value)] ?? 0;
+  return (runs * people * mins) / 60;
 }
+
+/** Hours per month the task costs today, from intake answers. Null for one-offs. */
+export function hoursPerMonth(f: Fields): number | null {
+  const h = rawHoursPerMonth(f);
+  return h == null ? null : Math.round(h);
+}
+
+/** Hours per year the task costs today. Null for one-offs. */
+export function hoursPerYear(f: Fields): number | null {
+  const h = rawHoursPerMonth(f);
+  return h == null ? null : Math.round(h * 12);
+}
+
+/** A full-time working week, for "about N working weeks" (assumption, editable later). */
+export const WORK_WEEK_HOURS = 37.5;
 
 /** Staff cost assumption for turning hours into £ (editable later). */
 export const HOURLY_COST_GBP = 28;

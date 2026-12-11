@@ -9,7 +9,8 @@
     "lint": "eslint",
     "seed": "tsx --conditions=react-server scripts/seed.ts",
     "test": "vitest run",
-    "eval": "tsx --conditions=react-server scripts/eval/run.ts"
+    "eval": "tsx --conditions=react-server scripts/eval/run.ts",
+    "eval:providers": "tsx scripts/eval/providers.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.92",

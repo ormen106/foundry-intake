@@ -4,7 +4,7 @@ import type { Opportunity } from "@/lib/db";
 import { QUADRANT_LABEL } from "@/lib/scoring";
 import { daysSince, PriorityScore, StagePill, timeAgo } from "@/components/ui";
 
-export default function OppRow({ o, suggestion, replied }: { o: Opportunity; suggestion?: Outcome | null; replied?: boolean }) {
+export default function OppRow({ o, suggestion, replied, aiAsked }: { o: Opportunity; suggestion?: Outcome | null; replied?: boolean; aiAsked?: boolean }) {
   const age = daysSince(o.stageChangedAt);
   const meta = [o.ref, o.businessArea, o.requesterName, o.quadrant && QUADRANT_LABEL[o.quadrant], o.fastLane && `Fast lane: ${FAST_LANE[o.fastLane].label.toLowerCase()}`].filter(Boolean);
   return (
@@ -15,6 +15,7 @@ export default function OppRow({ o, suggestion, replied }: { o: Opportunity; sug
           <p className="line-clamp-2 text-[14px] font-medium sm:line-clamp-1">
             {o.title}
             {replied && <span className="ml-2 text-[12px] font-normal text-accent">Reply received</span>}
+            {aiAsked && <span className="ai-mark ml-2 text-[12px] font-normal">AI asked questions</span>}
             {o.blocked && <span className="ml-2 text-[12px] font-normal text-rose-700 dark:text-rose-400">Blocked</span>}
           </p>
           <p className="mt-0.5 truncate text-[12px] text-muted">{meta.join(" · ")}</p>

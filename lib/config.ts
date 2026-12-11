@@ -36,6 +36,15 @@ export const CRITERIA = [
 ] as const;
 export type CriterionKey = (typeof CRITERIA)[number]["key"];
 
+/** "Why we ask" for a bank question switched on by the readiness check (the AI's own reason belongs to its own wording). */
+export const WHY_ASK: Record<CriterionKey, string> = {
+  strategic: "Helps us see how it fits the university's priorities.",
+  benefit: "Helps us estimate the benefit beyond time saved.",
+  complexity: "Helps us judge how hard it would be to build.",
+  resources: "Helps us plan who would be needed.",
+  speed: "Helps us judge how soon it could help.",
+};
+
 export const OUTCOMES = [
   { key: "advance", label: "Advance", verb: "Advance to backlog", tone: "emerald" },
   { key: "more_info", label: "Ask for info", verb: "Ask for more information", tone: "amber" },
@@ -59,6 +68,9 @@ export const STAGES = [
   { key: "rejected", label: "Rejected", lane: "side" },
 ] as const;
 export type Stage = (typeof STAGES)[number]["key"];
+
+/** Outcomes that can be approved in bulk: "Ask for info" needs its questions reviewed one by one. */
+export const BATCH_OUTCOMES: Outcome[] = ["advance", "hold", "redirect", "reject"];
 
 export const OUTCOME_STAGE: Record<Outcome, Stage> = {
   advance: "backlog",
@@ -114,8 +126,18 @@ export const ROLES = {
 } as const;
 export type Role = keyof typeof ROLES;
 
+/** AI features in the intake, switched on or off separately. Each has a plain fallback. */
+export type AIFeatures = {
+  /** Read the person's writing and fill in what it says (with a quote for each). Off: people fill every blank themselves. */
+  readWriting: boolean;
+  /** Ask a few follow-up questions where triage would be unsure. Off: the "if needed" bank questions are asked to everyone. */
+  followUps: boolean;
+  /** After sending, if triage is still unsure, send one round of up to 3 questions without waiting for the team. Questions only, never a decision. */
+  clarify: boolean;
+};
+
 export type Settings = {
-  dialLevel: 0 | 1 | 2 | 3;
+  ai: AIFeatures;
   maxExtraQuestions: number;
   weights: Record<CriterionKey, number>;
   fastLaneThreshold: number;
@@ -124,17 +146,28 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  dialLevel: 2,
-  maxExtraQuestions: 3,
+  ai: { readWriting: true, followUps: true, clarify: false },
+  maxExtraQuestions: 4,
   weights: { benefit: 30, strategic: 25, speed: 20, complexity: 15, resources: 10 },
   fastLaneThreshold: 0.7,
   stageLabels: {},
   routes: ["IT Service Desk", "Digital portfolio team", "Microsoft 365 / Copilot self-help", "Data & Insight team"],
 };
 
-export const DIAL_LEVELS = [
-  { level: 0, name: "Fixed", desc: "Plain step-by-step questions. No AI." },
-  { level: 1, name: "Guided", desc: "AI reads answers, fills the card, skips what's known, phrases questions." },
-  { level: 2, name: "Adaptive", desc: "Guided, plus up to N extra questions when triage would be unsure." },
-  { level: 3, name: "Conversational", desc: "Free chat, still checked against required fields." },
-] as const;
+export const AI_FEATURES: { key: keyof AIFeatures; name: string; on: string; off: string }[] = [
+  { key: "readWriting", name: "Read what people write", on: "Fills in the details their writing already gives, with the words it relied on. People confirm or change them.", off: "People fill in every detail themselves." },
+  { key: "followUps", name: "Smart follow-up questions", on: "Asks a few extra questions only where triage would be unsure.", off: "The \"if needed\" questions are asked to everyone." },
+  { key: "clarify", name: "Clarifying round after sending", on: "If triage is still unsure after a request is sent, the AI sends one round of up to 3 questions itself. Questions only: never a decision. The team sees it.", off: "Only the team asks for more information." },
+];
+
+/** The intake engine's internal level, from the AI switches (0 = no AI, 1 = reads writing, 2 = also follow-ups). */
+export function intakeLevel(ai: Pick<AIFeatures, "readWriting" | "followUps">): 0 | 1 | 2 {
+  return ai.readWriting ? (ai.followUps ? 2 : 1) : 0;
+}
+
+/** Settings saved before the AI switches existed carried a single 0–3 dial. */
+export function migrateSettings(stored: Partial<Settings> & { dialLevel?: number }): Settings {
+  const { dialLevel, ...rest } = stored;
+  const ai = rest.ai ?? (dialLevel == null ? DEFAULT_SETTINGS.ai : { readWriting: dialLevel >= 1, followUps: dialLevel >= 2 });
+  return { ...DEFAULT_SETTINGS, ...rest, ai: { ...DEFAULT_SETTINGS.ai, ...ai } };
+}
