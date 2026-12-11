@@ -57,6 +57,23 @@ export const BASE_FIELDS: FieldDef[] = [
     extractHint: "The core problem or task in one or two sentences, in the requester's words.",
   },
   {
+    key: "shape", label: "Kind of task", kind: "choice", required: false, mode: "always",
+    question: "What's it most like?",
+    help: "Pick the closest. 'Something else' is fine.",
+    options: [
+      { value: "moving_data", label: "Moving information between systems" },
+      { value: "answering", label: "Answering the same questions" },
+      { value: "chasing", label: "Chasing approvals or sign-offs" },
+      { value: "documents", label: "Writing similar documents" },
+      { value: "finding", label: "Finding information" },
+      { value: "other", label: "Something else" },
+    ],
+    extractHint:
+      "The kind of task. moving_data = copying, re-keying or moving data between spreadsheets or systems; answering = replying to repeated questions or enquiries; " +
+      "chasing = chasing people for approvals, sign-offs or returns; documents = writing similar letters, reports or documents; finding = searching for information spread across places. " +
+      "Only if clear; never 'other'.",
+  },
+  {
     key: "team", label: "Team affected", kind: "text", required: true, mode: "always", locked: true,
     question: "Which team or role deals with this?",
     extractHint: "The team, department or job role that experiences the problem.",

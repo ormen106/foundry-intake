@@ -17,9 +17,10 @@ export default function LiveCard({ state, defs, editing, onJump }: { state: Inta
   const aiCount = Object.values(f).filter((v) => v.source === "ai" && v.confidence >= MIN_CONFIDENCE).length;
   const title = String(f.problem?.value ?? "").split(/(?<=[.!?])\s/)[0];
   // Only show staff time once how often and how long are both known (otherwise it reads as 0).
-  const known = !!f.frequency && !!f.duration;
-  const hours = known ? hoursPerMonth(f) : null;
-  const year = known ? hoursPerYear(f) : null;
+  const sure = Object.fromEntries(Object.entries(f).filter(([, v]) => v.source !== "ai" || v.confidence >= MIN_CONFIDENCE));
+  const known = !!sure.frequency && !!sure.duration;
+  const hours = known ? hoursPerMonth(sure) : null;
+  const year = known ? hoursPerYear(sure) : null;
   const once = f.frequency?.value === "once";
   const extraFields = defs.filter((d) => !SHOWN.has(d.key) && isActive(d, state));
 

@@ -114,8 +114,16 @@ export const ROLES = {
 } as const;
 export type Role = keyof typeof ROLES;
 
+/** AI features in the intake, switched on or off separately. Each has a plain fallback. */
+export type AIFeatures = {
+  /** Read the person's writing and fill in what it says (with a quote for each). Off: people fill every blank themselves. */
+  readWriting: boolean;
+  /** Ask a few follow-up questions where triage would be unsure. Off: the "if needed" bank questions are asked to everyone. */
+  followUps: boolean;
+};
+
 export type Settings = {
-  dialLevel: 0 | 1 | 2 | 3;
+  ai: AIFeatures;
   maxExtraQuestions: number;
   weights: Record<CriterionKey, number>;
   fastLaneThreshold: number;
@@ -124,17 +132,27 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  dialLevel: 2,
-  maxExtraQuestions: 3,
+  ai: { readWriting: true, followUps: true },
+  maxExtraQuestions: 4,
   weights: { benefit: 30, strategic: 25, speed: 20, complexity: 15, resources: 10 },
   fastLaneThreshold: 0.7,
   stageLabels: {},
   routes: ["IT Service Desk", "Digital portfolio team", "Microsoft 365 / Copilot self-help", "Data & Insight team"],
 };
 
-export const DIAL_LEVELS = [
-  { level: 0, name: "Fixed", desc: "Plain step-by-step questions. No AI." },
-  { level: 1, name: "Guided", desc: "AI reads answers, fills the card, skips what's known, phrases questions." },
-  { level: 2, name: "Adaptive", desc: "Guided, plus up to N extra questions when triage would be unsure." },
-  { level: 3, name: "Conversational", desc: "Free chat, still checked against required fields." },
-] as const;
+export const AI_FEATURES: { key: keyof AIFeatures; name: string; on: string; off: string }[] = [
+  { key: "readWriting", name: "Read what people write", on: "Fills in the details their writing already gives, with the words it relied on. People confirm or change them.", off: "People fill in every detail themselves." },
+  { key: "followUps", name: "Smart follow-up questions", on: "Asks a few extra questions only where triage would be unsure.", off: "The \"if needed\" questions are asked to everyone." },
+];
+
+/** The intake engine's internal level, from the AI switches (0 = no AI, 1 = reads writing, 2 = also follow-ups). */
+export function intakeLevel(ai: AIFeatures): 0 | 1 | 2 {
+  return ai.readWriting ? (ai.followUps ? 2 : 1) : 0;
+}
+
+/** Settings saved before the AI switches existed carried a single 0–3 dial. */
+export function migrateSettings(stored: Partial<Settings> & { dialLevel?: number }): Settings {
+  const { dialLevel, ...rest } = stored;
+  const ai = rest.ai ?? (dialLevel == null ? DEFAULT_SETTINGS.ai : { readWriting: dialLevel >= 1, followUps: dialLevel >= 2 });
+  return { ...DEFAULT_SETTINGS, ...rest, ai: { ...DEFAULT_SETTINGS.ai, ...ai } };
+}

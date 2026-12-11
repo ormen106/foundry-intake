@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { CRITERIA, DIAL_LEVELS, STAGES, type Settings } from "@/lib/config";
+import { AI_FEATURES, CRITERIA, STAGES, type Settings } from "@/lib/config";
 
-/** Intake AI level, scoring weights and other settings. Set by the Foundry team, never by requesters. */
+/** Intake AI features, scoring weights and other settings. Set by the Foundry team, never by requesters. */
 export default function SettingsForm({ initial }: { initial: Settings }) {
   const router = useRouter();
   const [s, setS] = useState(initial);
@@ -24,28 +24,28 @@ export default function SettingsForm({ initial }: { initial: Settings }) {
   return (
     <div className="space-y-6">
       <section className="card p-6">
-        <h2 className="text-[15px] font-semibold">Intake: AI level</h2>
-        <p className="mt-0.5 text-[12px] text-muted">How much the AI does during the intake form.</p>
-        <div className="mt-4 grid gap-2.5 md:grid-cols-4" role="radiogroup" aria-label="AI level">
-          {DIAL_LEVELS.map((d) => {
-            const on = s.dialLevel === d.level;
+        <h2 className="text-[15px] font-semibold">Intake: AI features</h2>
+        <p className="mt-0.5 max-w-2xl text-[12px] text-muted">Switch each one on or off. With a feature off, the form still works: people answer those parts themselves.</p>
+        <div className="mt-4 grid gap-2.5 md:grid-cols-2">
+          {AI_FEATURES.map((f) => {
+            const on = s.ai[f.key];
             return (
-              <div key={d.level} className={`flex flex-col rounded-xl transition ${on ? "bg-surface shadow-[0_0_0_2px_var(--ink),var(--shadow-2)]" : "bg-surface shadow-[var(--shadow-1)]"}`}>
-                <button role="radio" aria-checked={on} onClick={() => setS({ ...s, dialLevel: d.level as Settings["dialLevel"] })} className="flex-1 p-4 pb-2 text-left">
-                  <span className="text-[11px] text-muted">Level {d.level}{d.level === 2 ? " · recommended" : ""}</span>
-                  <span className="mt-0.5 block text-[14px] font-semibold">{d.name}</span>
-                  <span className="mt-1 block text-[12px] leading-relaxed text-muted">{d.desc}</span>
-                </button>
-                <Link href={`/new?level=${d.level}`} className="px-4 pb-3 text-[12px] text-muted underline-offset-2 hover:text-ink hover:underline">Try this level</Link>
-              </div>
+              <label key={f.key} className={`flex cursor-pointer items-start gap-3 rounded-xl p-4 transition ${on ? "bg-surface shadow-[0_0_0_2px_var(--ink),var(--shadow-2)]" : "bg-surface shadow-[var(--shadow-1)]"}`}>
+                <input type="checkbox" role="switch" checked={on} onChange={(e) => setS({ ...s, ai: { ...s.ai, [f.key]: e.target.checked } })} className="mt-1 size-4 accent-[var(--ink)]" />
+                <span>
+                  <span className="block text-[14px] font-semibold">{f.name}</span>
+                  <span className="mt-1 block text-[12px] leading-relaxed text-muted">{on ? f.on : f.off}</span>
+                </span>
+              </label>
             );
           })}
         </div>
         <label className="mt-5 flex flex-wrap items-center gap-3 text-[13px]">
-          Maximum follow-up questions per request
-          <input type="range" min={0} max={5} value={s.maxExtraQuestions} onChange={(e) => setS({ ...s, maxExtraQuestions: Number(e.target.value) })} />
+          Most follow-up questions per request
+          <input type="range" min={0} max={6} value={s.maxExtraQuestions} disabled={!s.ai.followUps} onChange={(e) => setS({ ...s, maxExtraQuestions: Number(e.target.value) })} />
           <span className="font-semibold tabular-nums">{s.maxExtraQuestions}</span>
         </label>
+        <p className="mt-3 text-[12px] text-muted"><Link href="/new" className="underline-offset-2 hover:text-ink hover:underline">Try the form</Link> (save first to see changes).</p>
       </section>
 
       <section className="card p-6">

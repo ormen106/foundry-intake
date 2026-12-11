@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  CRITERIA, DEFAULT_SETTINGS, OUTCOME_STAGE,
+  CRITERIA, DEFAULT_SETTINGS, migrateSettings, OUTCOME_STAGE,
   type BenefitCategory, type CriterionKey, type FastLaneCategory, type Outcome, type Role, type Settings, type Stage,
 } from "./config";
 import type { Fields } from "./intake/schema";
@@ -287,14 +287,14 @@ const toOpp = (r: OppRow): Opportunity => ({
 
 export function getSettings(): Settings {
   const r = db.prepare(`SELECT value FROM settings WHERE key='app'`).get() as { value: string } | undefined;
-  return r ? { ...DEFAULT_SETTINGS, ...JSON.parse(r.value) } : DEFAULT_SETTINGS;
+  return r ? migrateSettings(JSON.parse(r.value)) : DEFAULT_SETTINGS;
 }
 
 export const saveSettings = db.transaction((s: Settings, actor: Actor) => {
   db.prepare(`INSERT INTO settings (key, value) VALUES ('app', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(
     JSON.stringify(s),
   );
-  audit(null, actor, "settings.updated", { dialLevel: s.dialLevel, maxExtraQuestions: s.maxExtraQuestions, weights: s.weights });
+  audit(null, actor, "settings.updated", { ai: s.ai, maxExtraQuestions: s.maxExtraQuestions, weights: s.weights });
   // Weights changed → priorities change everywhere.
   for (const { id } of db.prepare(`SELECT id FROM opportunities`).all() as { id: number }[]) recomputePriority(id, s);
 });
