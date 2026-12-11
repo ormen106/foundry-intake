@@ -233,7 +233,19 @@ CREATE TABLE IF NOT EXISTS readiness (
   accepted_by TEXT,
   accepted_at TEXT
 );
+CREATE TABLE IF NOT EXISTS supporters (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  opportunity_id INTEGER NOT NULL REFERENCES opportunities(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  team TEXT NOT NULL,
+  business_area TEXT,
+  hours_per_year INTEGER,
+  fields TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_msg ON messages(opportunity_id);
+CREATE INDEX IF NOT EXISTS idx_supporters ON supporters(opportunity_id);
 CREATE INDEX IF NOT EXISTS idx_audit ON audit(opportunity_id);
 CREATE INDEX IF NOT EXISTS idx_benefits ON benefits(opportunity_id);
 `;
@@ -637,6 +649,33 @@ export const addBenefit = db.transaction(
   },
 );
 
+// ---------- supporters (people who joined a similar request instead of sending their own) ----------
+
+export type Supporter = {
+  id: number; name: string; email: string; team: string; businessArea: string | null;
+  hoursPerYear: number | null; fields: Fields; createdAt: string;
+};
+
+export const addSupporter = db.transaction(
+  (id: number, s: { name: string; email: string; team: string; businessArea?: string; hoursPerYear: number | null; fields: Fields }) => {
+    const at = now();
+    db.prepare(
+      `INSERT INTO supporters (opportunity_id, name, email, team, business_area, hours_per_year, fields, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, s.name, s.email, s.team, s.businessArea ?? null, s.hoursPerYear, JSON.stringify(s.fields), at);
+    db.prepare(`UPDATE opportunities SET updated_at = ? WHERE id = ?`).run(at, id);
+    audit(id, { name: s.name, role: "requester" }, "opportunity.joined", { team: s.team, hoursPerYear: s.hoursPerYear }, at);
+  },
+);
+
+export function listSupporters(id: number): Supporter[] {
+  return (db.prepare(`SELECT * FROM supporters WHERE opportunity_id = ? ORDER BY id`).all(id) as {
+    id: number; name: string; email: string; team: string; business_area: string | null; hours_per_year: number | null; fields: string; created_at: string;
+  }[]).map((r) => ({
+    id: r.id, name: r.name, email: r.email, team: r.team, businessArea: r.business_area,
+    hoursPerYear: r.hours_per_year, fields: JSON.parse(r.fields), createdAt: r.created_at,
+  }));
+}
+
 // ---------- embeddings ----------
 
 export function saveEmbedding(id: number, vector: number[], model: string) {
@@ -651,5 +690,5 @@ export function allEmbeddings(model: string): { id: number; vector: number[] }[]
 export function resetAll() {
   db.exec(`DELETE FROM audit; DELETE FROM benefits; DELETE FROM messages; DELETE FROM decisions; DELETE FROM assessments;
            DELETE FROM ai_triage; DELETE FROM intake_log; DELETE FROM field_values; DELETE FROM embeddings;
-           DELETE FROM readiness; DELETE FROM opportunities; DELETE FROM settings; DELETE FROM sqlite_sequence;`);
+           DELETE FROM readiness; DELETE FROM supporters; DELETE FROM opportunities; DELETE FROM settings; DELETE FROM sqlite_sequence;`);
 }

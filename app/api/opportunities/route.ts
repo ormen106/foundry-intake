@@ -1,8 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { createOpportunity } from "@/lib/db";
-import { finalFields, isComplete, type IntakeState } from "@/lib/intake/controller";
-import { bandFor, cleanAmount } from "@/lib/intake/amount";
-import { cleanValue, fieldDef, type Fields } from "@/lib/intake/schema";
+import { cleanFields, isComplete, type IntakeState } from "@/lib/intake/controller";
 import { runTriage } from "@/lib/ai/triage";
 
 // Submit a completed intake. Triage runs in the background AFTER the response,
@@ -13,22 +11,7 @@ export async function POST(req: Request) {
   if (!s?.fields) return NextResponse.json({ error: "Missing intake" }, { status: 400 });
 
   // Re-validate every value server-side; never trust the client's state.
-  const fields: Fields = {};
-  for (const [k, v] of Object.entries(finalFields(s.fields))) {
-    const def = fieldDef(k);
-    // An exact amount wins over the client's band: the band is recomputed from it.
-    const amount = def && v.amount ? cleanAmount(k, v.amount) : null;
-    const clean = def ? (amount ? bandFor(k, amount) : cleanValue(def, v.value)) : null;
-    if (def && clean != null) {
-      fields[k] = {
-        value: clean,
-        ...(amount ? { amount } : {}),
-        source: v.source === "ai" ? "ai" : v.source === "confirmed" ? "confirmed" : "user",
-        confidence: Math.max(0, Math.min(1, Number(v.confidence) || 0)),
-        quote: v.quote ? String(v.quote).slice(0, 200) : undefined,
-      };
-    }
-  }
+  const fields = cleanFields(s.fields);
   if (!isComplete({ ...s, fields })) return NextResponse.json({ error: "Some required details are missing." }, { status: 422 });
 
   const problem = String(fields.problem.value);

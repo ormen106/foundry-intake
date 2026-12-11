@@ -4,7 +4,7 @@ import { extract, phrase, readiness } from "../ai/interviewer";
 import { bandFor, cleanAmount } from "./amount";
 import { BASE, cleanValue, displayValue, fieldDef, type FieldDef, type Fields } from "./schema";
 import {
-  hasEvidence, isActive, isGrounded, mergeExtracted, MIN_CONFIDENCE, missingFields, nextAction,
+  hasEvidence, isGrounded, pickBankQuestion, mergeExtracted, MIN_CONFIDENCE, missingFields, nextAction,
   type Action, type IntakeState,
 } from "./controller";
 
@@ -140,9 +140,7 @@ export async function extractInto(s: IntakeState, msg: string, target: string | 
 export async function runReadiness(s: IntakeState, defs: FieldDef[]): Promise<boolean> {
   const { result, meta } = await readiness(s.fields, s.extras, defs, s.activated);
   // Prefer the team's own question for that criterion, if there is one not yet asked.
-  const bankQ = !result.ready
-    ? defs.find((d) => d.mode === "if_needed" && d.criterion === result.criterion && !isActive(d, s) && !s.fields[d.key])
-    : undefined;
+  const bankQ = !result.ready ? pickBankQuestion(s, result.criterion, defs) : undefined;
   const q = result.question.replace(/\s*\((choice|scale|text|multiple choice|select (all|one)[^)]*)\)\s*$/i, "").trim();
   // Requesters can't judge our resourcing or delivery speed: never follow up on those.
   if (result.criterion === "resources" || result.criterion === "speed") result.ready = true;

@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const STEPS = [
-  { t: "Describe the problem", d: "Answer a short set of questions, one at a time. If your first answer already covers something, the form skips it." },
+  { t: "Describe the problem", d: "Write it in your own words. We pick out the details as you go and only ask about what’s missing. If a similar request already exists, you can join it." },
   { t: "Assessment and decision", d: "The Foundry team scores the request against five criteria and replies with a decision and the reason for it." },
   { t: "Progress and results", d: "A private link shows the status of your request, from decision through delivery." },
 ];

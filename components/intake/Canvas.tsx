@@ -7,14 +7,17 @@ import { followUpsUsed, isComplete, MIN_CONFIDENCE, missingFields, type IntakeSt
 import type { CanvasInput } from "@/lib/intake/canvas";
 import { fieldDef, type FieldDef } from "@/lib/intake/schema";
 import { sentence } from "@/lib/intake/sentence";
+import { stripFor } from "@/lib/intake/strip";
 import { hoursPerYear, WORK_WEEK_HOURS } from "@/lib/scoring";
 import FieldEditor, { type EditorQ } from "./FieldEditor";
 import LiveCard from "./LiveCard";
+import ProcessStrip from "./ProcessStrip";
 
 const STORE = "foundry-canvas-v1";
 const READ_AFTER_MS = 1400;
 type Persona = { name: string; email: string };
 type Busy = false | "reading" | "saving" | "checking" | "sending";
+type Similar = { id: number; ref: string; title: string; team: string; businessArea: string };
 
 function loadDraft(): IntakeState | null {
   try {
@@ -57,7 +60,9 @@ export default function Canvas({ persona, defs }: { persona: Persona; defs: Fiel
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ ref: string; token: string; year: number | null } | null>(null);
+  const [done, setDone] = useState<{ ref: string; token?: string; title?: string; joined?: boolean; year: number | null } | null>(null);
+  const [similar, setSimilar] = useState<Similar | null>(null);
+  const [separate, setSeparate] = useState(false);
   const [editingContact, setEditingContact] = useState(false);
 
   // Changes are applied one at a time, each to the latest draft, so a slow read never loses an answer.
@@ -141,6 +146,39 @@ export default function Canvas({ persona, defs }: { persona: Persona; defs: Fiel
     void send({ kind: "followUp" }, "checking");
   }, [s, checking, busy, send]);
 
+  // When everything is in, look once for a very similar request already with the Foundry.
+  const similarKey = ready ? `${fields.problem?.value ?? ""}|${fields.outcome?.value ?? ""}` : "";
+  const checkedFor = useRef("");
+  useEffect(() => {
+    if (!similarKey || checkedFor.current === similarKey) return;
+    checkedFor.current = similarKey;
+    const { problem, outcome } = stateRef.current?.fields ?? {};
+    fetch("/api/intake/similar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: { problem, outcome } }) })
+      .then((r) => r.json())
+      .then((d: { match: Similar | null }) => { setSimilar(d.match ?? null); setSeparate(false); })
+      .catch(() => setSimilar(null));
+  }, [similarKey]);
+
+  /** Make sure the reply-to details are in the draft (the signed-in person, unless changed). */
+  async function withContact() {
+    if (!stateRef.current?.fields.contact) await send({ kind: "answer", field: "contact", value: [persona.name, persona.email] });
+    await queue.current;
+    return stateRef.current;
+  }
+
+  async function join() {
+    if (!similar) return;
+    setBusy("sending");
+    const state = await withContact();
+    setBusy("sending");
+    const res = await fetch("/api/intake/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ state, id: similar.id }) });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) return setError(data.error ?? "Couldn't join. You can send yours separately.");
+    try { sessionStorage.removeItem(STORE); } catch {}
+    setDone({ ref: data.ref, title: data.title, joined: true, year: state ? hoursPerYear(state.fields) : null });
+  }
+
   function answer(value: unknown) {
     if (!q) return;
     setSelected(null);
@@ -152,9 +190,7 @@ export default function Canvas({ persona, defs }: { persona: Persona; defs: Fiel
   async function submit() {
     if (!s) return;
     setBusy("sending");
-    if (!fields.contact) await send({ kind: "answer", field: "contact", value: [persona.name, persona.email] });
-    await queue.current;
-    const state = stateRef.current;
+    const state = await withContact();
     if (!state || !isComplete(state, defs)) return setError("A detail is missing. Check the summary.");
     setBusy("sending");
     const res = await fetch("/api/opportunities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ state }) });
@@ -175,11 +211,12 @@ export default function Canvas({ persona, defs }: { persona: Persona; defs: Fiel
     void send(null);
   }
 
-  if (done) return <Done code={done.ref} token={done.token} name={persona.name} year={done.year} />;
+  if (done) return <Done code={done.ref} token={done.token} title={done.title} joined={done.joined} name={persona.name} year={done.year} />;
 
   const aiOn = (s?.level ?? 0) >= 1;
   const learned = (s?.learned ?? []).filter((k) => fields[k]);
   const pieces = sentence(fields, defs);
+  const strip = stripFor(fields, defs);
   const left = gaps.length + (openExtra >= 0 ? 1 : 0);
   const contact = fields.contact?.value as string[] | undefined;
 
@@ -229,6 +266,7 @@ export default function Canvas({ persona, defs }: { persona: Persona; defs: Fiel
                   </>
                 ) : fields.frequency?.value === "once" ? "A one-off task." : "Fill in how often and how long to see the time it takes."}
               </p>
+              {strip && <ProcessStrip strip={strip} year={year} />}
             </div>
           )}
 
@@ -258,7 +296,22 @@ export default function Canvas({ persona, defs }: { persona: Persona; defs: Fiel
           {checking && !q && (
             <p className="mt-6 flex items-center gap-2 text-[14px] text-muted"><span className="spinner" /> Checking whether the Foundry needs anything else…</p>
           )}
-          {ready && !q && (
+          {ready && !q && similar && !separate && (
+            <div className="card-lift animate-rise mt-6 p-5">
+              <p className="text-[12px] font-medium text-muted">Something similar is already with the Foundry</p>
+              <h2 className="mt-1 text-[20px] leading-snug font-semibold tracking-tight text-balance">{similar.title}</h2>
+              <p className="mt-1 text-[13px] text-muted"><span className="font-mono">{similar.ref}</span> · raised by {similar.team || similar.businessArea}</p>
+              <p className="mt-3 max-w-xl text-[14px] leading-relaxed text-ink-soft">
+                Joining adds your team and your {year != null && year > 0 ? <span className="font-semibold text-ink">{fmt(year)} hours a year</span> : "time"} to it. One request backed by several teams usually moves faster than separate ones.
+              </p>
+              {error && <p className="mt-3 text-sm text-rose-700 dark:text-rose-400">{error}</p>}
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <button onClick={join} disabled={!!busy} className="btn btn-primary btn-lg">{busy === "sending" ? "Joining…" : "Join it"}</button>
+                <button onClick={() => setSeparate(true)} disabled={!!busy} className="btn btn-secondary">Send mine separately</button>
+              </div>
+            </div>
+          )}
+          {ready && !q && (!similar || separate) && (
             <div className="card-lift animate-rise mt-6 p-5">
               <h2 className="text-[22px] font-semibold tracking-tight">Ready to send</h2>
               <p className="mt-1 text-[14px] text-muted">
@@ -313,7 +366,7 @@ function Blank({ text, placeholder, fv, active, disabled, onOpen, onKeep }: {
   );
 }
 
-function Done({ code, token, name, year }: { code: string; token: string; name: string; year: number | null }) {
+function Done({ code, token, title, joined, name, year }: { code: string; token?: string; title?: string; joined?: boolean; name: string; year: number | null }) {
   const [copied, setCopied] = useState(false);
   const path = `/track/${token}`;
   const first = name.split(" ")[0];
@@ -322,6 +375,16 @@ function Done({ code, token, name, year }: { code: string; token: string; name: 
       <div className="animate-rise mx-auto w-full max-w-2xl">
         <p className="text-[13px] text-muted">Reference <span className="font-mono text-ink">{code}</span></p>
         <h1 className="mt-2 text-[40px] leading-tight font-semibold tracking-tight">Thanks, {first}.</h1>
+        {joined ? (
+          <>
+            <p className="mt-3 text-[17px] leading-relaxed text-muted">
+              You&apos;ve joined <span className="text-ink">{title}</span>.{" "}
+              {year != null && year > 0 ? <>Your team&apos;s <span className="font-semibold text-ink">{fmt(year)} hours a year</span> now count towards it, </> : "Your team now counts towards it, "}
+              and the Foundry team can see it affects you too.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-2"><a href="/new" className="btn btn-primary">Send another</a><Link href="/me" className="btn btn-ghost">My requests</Link></div>
+          </>
+        ) : <>
         <p className="mt-3 text-[17px] leading-relaxed text-muted">
           {year != null && year > 0
             ? <>That&apos;s about <span className="font-semibold text-ink">{fmt(year)} hours a year</span> we&apos;d love to give back to your team. </>
@@ -341,6 +404,7 @@ function Done({ code, token, name, year }: { code: string; token: string; name: 
           <button onClick={async () => { await navigator.clipboard.writeText(location.origin + path); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="btn btn-secondary">{copied ? "Link copied" : "Copy link"}</button>
           <a href="/new" className="btn btn-ghost">Send another</a>
         </div>
+        </>}
       </div>
     </div>
   );
