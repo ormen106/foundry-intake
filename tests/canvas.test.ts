@@ -48,10 +48,10 @@ describe("AI feature switches", () => {
   });
 
   it("carries over settings saved with the old 0–3 dial", () => {
-    expect(migrateSettings({ dialLevel: 0 }).ai).toEqual({ readWriting: false, followUps: false });
-    expect(migrateSettings({ dialLevel: 1 }).ai).toEqual({ readWriting: true, followUps: false });
-    expect(migrateSettings({ dialLevel: 3 }).ai).toEqual({ readWriting: true, followUps: true });
-    expect(migrateSettings({}).ai).toEqual(DEFAULT_SETTINGS.ai);
+    expect(migrateSettings({ dialLevel: 0 }).ai).toMatchObject({ readWriting: false, followUps: false });
+    expect(migrateSettings({ dialLevel: 1 }).ai).toMatchObject({ readWriting: true, followUps: false });
+    expect(migrateSettings({ dialLevel: 3 }).ai).toMatchObject({ readWriting: true, followUps: true });
+    expect(migrateSettings({}).ai).toMatchObject(DEFAULT_SETTINGS.ai);
     expect("dialLevel" in migrateSettings({ dialLevel: 2 })).toBe(false);
   });
 });

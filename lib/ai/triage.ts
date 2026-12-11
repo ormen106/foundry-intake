@@ -7,8 +7,9 @@ import {
 } from "../config";
 import {
   allEmbeddings, getFields, getIntakeLog, getOpportunity, getSettings, listOpportunities,
-  markTriageFailed, refOf, saveEmbedding, saveTriage, type TriageInput,
+  listAsks, markTriageFailed, refOf, saveEmbedding, saveTriage, type TriageInput,
 } from "../db";
+import { maybeClarify } from "./ask";
 import { displayValue, type Fields } from "../intake/schema";
 import { getDefs } from "../questions";
 import { HOURLY_COST_GBP, hoursPerMonth } from "../scoring";
@@ -83,6 +84,11 @@ export async function runTriage(id: number, at?: string) {
     log.forEach((t, i) => {
       if (t.extra && log[i + 1]?.role === "user") extras.push({ q: t.text, a: log[i + 1].text });
     });
+    // Answers to questions written for this request after sending (bank answers are already in the record).
+    for (const a of listAsks(id)) for (const q of a.questions) {
+      const ans = a.answers?.find((x) => x.id === q.id);
+      if (!q.key && ans) extras.push({ q: q.title, a: ans.value });
+    }
     const hours = hoursPerMonth(f);
 
     // Duplicate check via embeddings.
@@ -193,6 +199,7 @@ export async function runTriage(id: number, at?: string) {
       { model: meta.model, promptVersion: TRIAGE_PROMPT, ms: Date.now() - t0 },
       at,
     );
+    if (settings.ai.clarify) await maybeClarify(id, data.suggestedOutcome, fastLane).catch((e) => console.error("[clarify]", e));
   } catch (e) {
     console.error("[triage]", e);
     markTriageFailed(id, String((e as Error).message ?? e));

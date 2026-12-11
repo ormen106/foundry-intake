@@ -5,11 +5,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { hasAmount } from "@/lib/intake/amount";
 import { followUpsUsed, isComplete, MIN_CONFIDENCE, missingFields, type IntakeState } from "@/lib/intake/controller";
 import type { CanvasInput } from "@/lib/intake/canvas";
-import { fieldDef, type FieldDef } from "@/lib/intake/schema";
+import { laterMissing } from "@/lib/intake/ask";
+import { fieldDef, type FieldDef, type Fields } from "@/lib/intake/schema";
 import { sentence } from "@/lib/intake/sentence";
 import { stripFor } from "@/lib/intake/strip";
 import { hoursPerYear, WORK_WEEK_HOURS } from "@/lib/scoring";
+import { editorQFor } from "@/lib/intake/editor";
 import FieldEditor, { type EditorQ } from "./FieldEditor";
+import LaterDetails from "./LaterDetails";
 import LiveCard from "./LiveCard";
 import ProcessStrip from "./ProcessStrip";
 
@@ -60,7 +63,7 @@ export default function Canvas({ persona, defs }: { persona: Persona; defs: Fiel
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ ref: string; token?: string; title?: string; joined?: boolean; year: number | null } | null>(null);
+  const [done, setDone] = useState<{ ref: string; token?: string; title?: string; joined?: boolean; year: number | null; later?: { qs: EditorQ[]; fields: Fields } } | null>(null);
   const [similar, setSimilar] = useState<Similar | null>(null);
   const [separate, setSeparate] = useState(false);
   const [editingContact, setEditingContact] = useState(false);
@@ -198,7 +201,7 @@ export default function Canvas({ persona, defs }: { persona: Persona; defs: Fiel
     setBusy(false);
     if (!res.ok) return setError(data.error ?? "Couldn't send. Please try again.");
     try { sessionStorage.removeItem(STORE); } catch {}
-    setDone({ ...data, year: hoursPerYear(state.fields) });
+    setDone({ ...data, year: hoursPerYear(state.fields), later: { qs: laterMissing(state.fields, defs).map(editorQFor), fields: state.fields } });
   }
 
   function startOver() {
@@ -211,7 +214,7 @@ export default function Canvas({ persona, defs }: { persona: Persona; defs: Fiel
     void send(null);
   }
 
-  if (done) return <Done code={done.ref} token={done.token} title={done.title} joined={done.joined} name={persona.name} year={done.year} />;
+  if (done) return <Done code={done.ref} token={done.token} title={done.title} joined={done.joined} name={persona.name} year={done.year} later={done.later} persona={persona} />;
 
   const aiOn = (s?.level ?? 0) >= 1;
   const learned = (s?.learned ?? []).filter((k) => fields[k]);
@@ -366,7 +369,10 @@ function Blank({ text, placeholder, fv, active, disabled, onOpen, onKeep }: {
   );
 }
 
-function Done({ code, token, title, joined, name, year }: { code: string; token?: string; title?: string; joined?: boolean; name: string; year: number | null }) {
+function Done({ code, token, title, joined, name, year, later, persona }: {
+  code: string; token?: string; title?: string; joined?: boolean; name: string; year: number | null;
+  later?: { qs: EditorQ[]; fields: Fields }; persona: Persona;
+}) {
   const [copied, setCopied] = useState(false);
   const path = `/track/${token}`;
   const first = name.split(" ")[0];
@@ -404,6 +410,7 @@ function Done({ code, token, title, joined, name, year }: { code: string; token?
           <button onClick={async () => { await navigator.clipboard.writeText(location.origin + path); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="btn btn-secondary">{copied ? "Link copied" : "Copy link"}</button>
           <a href="/new" className="btn btn-ghost">Send another</a>
         </div>
+        {token && later && <LaterDetails token={token} qs={later.qs} fields={later.fields} persona={persona} compact />}
         </>}
       </div>
     </div>

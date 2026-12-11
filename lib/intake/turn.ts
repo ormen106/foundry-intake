@@ -1,5 +1,6 @@
 import "server-only";
 import { aiEnabled } from "../ai/provider";
+import { WHY_ASK } from "../config";
 import { extract, phrase, readiness } from "../ai/interviewer";
 import { bandFor, cleanAmount } from "./amount";
 import { BASE, cleanValue, displayValue, fieldDef, type FieldDef, type Fields } from "./schema";
@@ -145,7 +146,7 @@ export async function runReadiness(s: IntakeState, defs: FieldDef[]): Promise<bo
   // Requesters can't judge our resourcing or delivery speed: never follow up on those.
   if (result.criterion === "resources" || result.criterion === "speed") result.ready = true;
   if (result.ready) s.readiness = "ready";
-  else if (bankQ) s.activated.push({ key: bankQ.key, reason: result.reason.trim() || `Needed to judge ${result.criterion}.` });
+  else if (bankQ) s.activated.push({ key: bankQ.key, reason: WHY_ASK[result.criterion] });
   else if (q) {
     const options = (result.options ?? []).map((o) => o.trim()).filter(Boolean).slice(0, 5);
     const type = result.type === "choice" && options.length >= 2 ? "choice" : result.type === "scale" ? "scale" : "text";

@@ -11,7 +11,8 @@ export type FieldKind = "text" | "choice" | "multi" | "scale" | "date" | "contac
 export type Option = { value: string; label: string };
 export type ScaleLabels = { low: string; high: string };
 /** always: asked every time · if_needed: asked when triage would be unsure (or when AI is off) · off: never */
-export type Mode = "always" | "if_needed" | "off";
+/** always: asked in the form · if_needed: asked when triage would be unsure · later: asked after sending · off. */
+export type Mode = "always" | "if_needed" | "later" | "off";
 /** Show a field only when another field has (or lacks) a value. */
 export type Cond = { field: string; is?: string; not?: string; includesAny?: string[] };
 
@@ -351,13 +352,13 @@ export const BASE_FIELDS: FieldDef[] = [
     extractHint: "none | soon | deadline.",
   },
   {
-    key: "deadline", label: "Deadline", kind: "date", required: true, mode: "always", locked: true,
+    key: "deadline", label: "Deadline", kind: "date", required: true, mode: "later", locked: true,
     question: "What's the date?",
     when: { field: "urgency", is: "deadline" },
     extractHint: "A date in YYYY-MM-DD if a fixed deadline is given.",
   },
   {
-    key: "owner", label: "Business owner", kind: "text", required: true, mode: "always", locked: true,
+    key: "owner", label: "Business owner", kind: "text", required: true, mode: "later", locked: true,
     question: "Who could own the solution in your area?",
     help: "A name or job role. 'Not sure' is fine.",
     extractHint: "A person or role who could own the solution day to day.",
@@ -369,7 +370,7 @@ export const BASE_FIELDS: FieldDef[] = [
     extractHint: "A person or role who could test a solution.",
   },
   {
-    key: "source", label: "Source", kind: "choice", required: true, mode: "always", locked: true,
+    key: "source", label: "Source", kind: "choice", required: true, mode: "later", locked: true,
     question: "How did this idea come up?",
     options: [
       { value: "individual", label: "My own idea" },

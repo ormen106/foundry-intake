@@ -14,6 +14,7 @@ export async function POST(req: Request) {
     ai: {
       readWriting: typeof b.ai?.readWriting === "boolean" ? b.ai.readWriting : cur.ai.readWriting,
       followUps: typeof b.ai?.followUps === "boolean" ? b.ai.followUps : cur.ai.followUps,
+      clarify: typeof b.ai?.clarify === "boolean" ? b.ai.clarify : cur.ai.clarify,
     },
     maxExtraQuestions: Math.max(0, Math.min(6, Math.round(Number(b.maxExtraQuestions ?? cur.maxExtraQuestions)))),
     fastLaneThreshold: Math.max(0.3, Math.min(0.99, Number(b.fastLaneThreshold ?? cur.fastLaneThreshold))),

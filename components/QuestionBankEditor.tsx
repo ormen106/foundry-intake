@@ -6,7 +6,7 @@ import { useState } from "react";
 import { CRITERIA } from "@/lib/config";
 import type { CustomQuestion, FieldDef, Mode, QuestionBank } from "@/lib/intake/schema";
 
-const MODE_LABEL: Record<Mode, string> = { always: "Always", if_needed: "If needed", off: "Off" };
+const MODE_LABEL: Record<Mode, string> = { always: "Always", if_needed: "If needed", later: "After sending", off: "Off" };
 const KIND_LABEL: Record<string, string> = { text: "Text", choice: "Choice", multi: "Multi-select", scale: "1–5 scale", date: "Date" };
 
 /**
@@ -75,7 +75,7 @@ export default function QuestionBankEditor({ base, bank }: { base: FieldDef[]; b
                 <td className="px-3 py-2.5 text-muted">{KIND_LABEL[d.kind]}</td>
                 <td className="px-3 py-2.5 text-muted">{d.criterion ? CRITERIA.find((c) => c.key === d.criterion)?.label : "–"}</td>
                 <td className="px-3 py-2.5">
-                  {d.locked ? <span className="text-muted">Always (required)</span> : (
+                  {d.locked ? <span className="text-muted">{MODE_LABEL[d.mode]} (required)</span> : (
                     <select value={mode} onChange={(e) => set(d.key, { mode: e.target.value })} className="input h-8 w-32 py-0 text-[13px]">
                       {(Object.keys(MODE_LABEL) as Mode[]).map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
                     </select>
@@ -132,7 +132,7 @@ export default function QuestionBankEditor({ base, bank }: { base: FieldDef[]; b
           <input value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} placeholder="Short label" className="input" />
           <input value={draft.question} onChange={(e) => setDraft({ ...draft, question: e.target.value })} placeholder="Question wording" className="input" />
           <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as CustomQuestion["kind"] })} className="input"><option value="text">Text</option><option value="choice">Choice</option><option value="scale">1–5 scale</option></select>
-          <select value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value as Mode })} className="input"><option value="if_needed">If needed</option><option value="always">Always</option></select>
+          <select value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value as Mode })} className="input"><option value="if_needed">If needed</option><option value="always">Always</option><option value="later">After sending</option></select>
           <select value={draft.criterion} onChange={(e) => setDraft({ ...draft, criterion: e.target.value })} className="input">{CRITERIA.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select>
           {draft.kind === "choice" && <textarea value={draft.options} onChange={(e) => setDraft({ ...draft, options: e.target.value })} rows={3} placeholder="One option per line" className="input md:col-span-5" />}
         </div>

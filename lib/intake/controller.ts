@@ -57,7 +57,7 @@ export function initialState(level: Level): IntakeState {
 
 /** Is this question part of the form right now? */
 export function isActive(d: FieldDef, s: Pick<IntakeState, "level" | "fields" | "activated">): boolean {
-  if (d.mode === "off" || !condOk(d.when, s.fields)) return false;
+  if (d.mode === "off" || d.mode === "later" || !condOk(d.when, s.fields)) return false;
   if (d.mode === "if_needed") return s.level < 2 || (s.activated ?? []).some((a) => a.key === d.key);
   return true;
 }

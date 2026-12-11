@@ -5,6 +5,8 @@ import "server-only";
 // (controller.ts), the AI only reads what people wrote and suggests follow-ups,
 // and nothing the person typed or confirmed is ever overwritten.
 import type { AIFeatures } from "../config";
+
+type IntakeAI = Pick<AIFeatures, "readWriting" | "followUps">;
 import { intakeLevel } from "../config";
 import { aiEnabled } from "../ai/provider";
 import { bandFor, cleanAmount } from "./amount";
@@ -25,7 +27,7 @@ export type CanvasInput =
   /** Every required detail is in: ask whether a follow-up would help triage. */
   | { kind: "followUp" };
 
-export type CanvasOptions = { ai: AIFeatures; maxFollowUps: number };
+export type CanvasOptions = { ai: IntakeAI; maxFollowUps: number };
 
 const UNSURE = /^(i'?m )?(not sure|unsure|don'?t know|no idea|skip|skipped)\.?$/i;
 const MAX_LOG = 76;
@@ -38,7 +40,7 @@ function log(s: IntakeState, field: string, question: string, answer: string, re
   if (s.transcript.length > MAX_LOG) s.transcript = s.transcript.slice(-MAX_LOG);
 }
 
-export function newCanvas(ai: AIFeatures): IntakeState {
+export function newCanvas(ai: IntakeAI): IntakeState {
   const level = aiEnabled() ? intakeLevel(ai) : 0;
   return { level, fields: {}, transcript: [], attempts: {}, extras: [], activated: [], readiness: "unknown", pending: null };
 }

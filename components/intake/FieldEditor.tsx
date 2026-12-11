@@ -2,24 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { MIN_CONFIDENCE } from "@/lib/intake/controller";
-import type { FieldDef, FieldValue, Fields, Option } from "@/lib/intake/schema";
+import type { EditorQ } from "@/lib/intake/editor";
+import type { FieldValue, Fields } from "@/lib/intake/schema";
 import AmountInput from "./AmountInput";
 
 const KEYS = "ABCDEFGHIJ";
 
-/** One question on the canvas, from the bank or written by the AI. */
-export type EditorQ = {
-  id: string;
-  title: string;
-  kind: FieldDef["kind"];
-  help?: string;
-  options?: Option[];
-  exclusive?: string[];
-  scale?: { low: string; high: string };
-  placeholder?: string;
-  allowUnsure?: boolean;
-  amount?: boolean;
-};
+export type { EditorQ } from "@/lib/intake/editor";
 
 /** The control for one question: chips, a number, a scale, a date, text or contact details. */
 export default function FieldEditor({ q, fv, fields, busy, persona, onAnswer }: {
@@ -41,10 +30,12 @@ export default function FieldEditor({ q, fv, fields, busy, persona, onAnswer }: 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (busy || (e.target as HTMLElement).closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (q.kind === "scale" && /^[1-5]$/.test(e.key)) onAnswer(e.key);
+      // preventDefault: the key must not also type into the next question's text box, which takes focus at once.
+      if (q.kind === "scale" && /^[1-5]$/.test(e.key)) { e.preventDefault(); onAnswer(e.key); }
       if ((q.kind === "choice" || q.kind === "multi") && q.options && !q.amount) {
         const o = q.options[KEYS.indexOf(e.key.toUpperCase())];
         if (!o) return;
+        e.preventDefault();
         if (q.kind === "choice") onAnswer(o.value);
         else toggle(o.value);
       }
@@ -150,3 +141,4 @@ export default function FieldEditor({ q, fv, fields, busy, persona, onAnswer }: 
     </div>
   );
 }
+

@@ -7,7 +7,8 @@ import {
   CRITERIA, DEFAULT_SETTINGS, migrateSettings, OUTCOME_STAGE,
   type BenefitCategory, type CriterionKey, type FastLaneCategory, type Outcome, type Role, type Settings, type Stage,
 } from "./config";
-import type { Fields } from "./intake/schema";
+import type { FieldValue, Fields } from "./intake/schema";
+import type { AskAnswer, AskQ } from "./intake/ask";
 import type { Extra, Turn } from "./intake/controller";
 import { priority, quadrant, type Quadrant, type Scores } from "./scoring";
 import { EMPTY_READINESS, type DpiaStatus, type Readiness } from "./readiness";
@@ -244,6 +245,17 @@ CREATE TABLE IF NOT EXISTS supporters (
   fields TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS asks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  opportunity_id INTEGER NOT NULL REFERENCES opportunities(id) ON DELETE CASCADE,
+  author TEXT NOT NULL,
+  by_ai INTEGER NOT NULL DEFAULT 0,
+  questions TEXT NOT NULL,
+  answers TEXT,
+  created_at TEXT NOT NULL,
+  answered_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_asks ON asks(opportunity_id);
 CREATE INDEX IF NOT EXISTS idx_msg ON messages(opportunity_id);
 CREATE INDEX IF NOT EXISTS idx_supporters ON supporters(opportunity_id);
 CREATE INDEX IF NOT EXISTS idx_audit ON audit(opportunity_id);
@@ -649,6 +661,65 @@ export const addBenefit = db.transaction(
   },
 );
 
+// ---------- question rounds after sending ----------
+
+export type Ask = {
+  id: number; author: string; byAi: boolean; questions: AskQ[]; answers: AskAnswer[] | null; createdAt: string; answeredAt: string | null;
+};
+type AskRow = { id: number; author: string; by_ai: number; questions: string; answers: string | null; created_at: string; answered_at: string | null };
+const toAsk = (r: AskRow): Ask => ({
+  id: r.id, author: r.author, byAi: !!r.by_ai, questions: JSON.parse(r.questions), answers: r.answers ? JSON.parse(r.answers) : null,
+  createdAt: r.created_at, answeredAt: r.answered_at,
+});
+
+export function listAsks(id: number): Ask[] {
+  return (db.prepare(`SELECT * FROM asks WHERE opportunity_id = ? ORDER BY id`).all(id) as AskRow[]).map(toAsk);
+}
+export const openAsk = (id: number) => listAsks(id).filter((a) => !a.answers).at(-1) ?? null;
+
+/** Attach questions to the "more information" message just sent by the team. */
+export function addAsk(id: number, questions: AskQ[], author: string, byAi = false, at?: string) {
+  db.prepare(`INSERT INTO asks (opportunity_id, author, by_ai, questions, created_at) VALUES (?, ?, ?, ?, ?)`).run(
+    id, author, byAi ? 1 : 0, JSON.stringify(questions), at ?? now(),
+  );
+}
+
+/** The AI's own clarifying round (admin switch): questions only, never a decision. */
+export const aiAsk = db.transaction((id: number, questions: AskQ[], body: string) => {
+  const ts = now();
+  db.prepare(`INSERT INTO messages (opportunity_id, role, kind, body, compose_path, author, created_at) VALUES (?, 'foundry', 'more_info', ?, 'ai_auto', 'AI assistant', ?)`).run(id, body, ts);
+  addAsk(id, questions, "AI assistant", true, ts);
+  db.prepare(`UPDATE opportunities SET stage = 'more_info', stage_changed_at = ?, updated_at = ? WHERE id = ?`).run(ts, ts, id);
+  audit(id, { name: "AI assistant", role: "ai" as Actor["role"] }, "ai.clarify", { questions: questions.map((q) => q.title) }, ts);
+});
+
+/** Store or replace one value in a submitted request (answers given after sending). */
+export function setField(id: number, key: string, v: FieldValue) {
+  db.prepare(`DELETE FROM field_values WHERE opportunity_id = ? AND key = ?`).run(id, key);
+  db.prepare(`INSERT INTO field_values (opportunity_id, key, value, source, confidence, quote, amount) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+    id, key, JSON.stringify(v.value), v.source, v.confidence, v.quote ?? null, v.amount ? JSON.stringify(v.amount) : null,
+  );
+}
+
+/** A later detail (owner, source, deadline…) given from the tracking page. */
+export const addDetail = db.transaction((id: number, key: string, v: FieldValue, name: string) => {
+  setField(id, key, v);
+  db.prepare(`UPDATE opportunities SET updated_at = ? WHERE id = ?`).run(now(), id);
+  // The request row keeps its own copy of where the idea came from.
+  if (key === "source") db.prepare(`UPDATE opportunities SET source = ? WHERE id = ?`).run(String(v.value), id);
+  audit(id, { name, role: "requester" }, "detail.added", { field: key });
+});
+
+/** The requester answers a round: bank answers go into the record, a summary into the thread, and the request returns to the queue. */
+export const answerAsk = db.transaction((id: number, askId: number, answers: AskAnswer[], fields: Fields, summary: string, name: string) => {
+  const ts = now();
+  db.prepare(`UPDATE asks SET answers = ?, answered_at = ? WHERE id = ? AND opportunity_id = ?`).run(JSON.stringify(answers), ts, askId, id);
+  for (const [k, v] of Object.entries(fields)) setField(id, k, v);
+  db.prepare(`INSERT INTO messages (opportunity_id, role, kind, body, compose_path, author, created_at) VALUES (?, 'requester', 'reply', ?, NULL, ?, ?)`).run(id, summary, name, ts);
+  db.prepare(`UPDATE opportunities SET stage = 'new', stage_changed_at = ?, updated_at = ? WHERE id = ?`).run(ts, ts, id);
+  audit(id, { name, role: "requester" }, "requester.answered", { questions: answers.length, intoRecord: Object.keys(fields) }, ts);
+});
+
 // ---------- supporters (people who joined a similar request instead of sending their own) ----------
 
 export type Supporter = {
@@ -690,5 +761,5 @@ export function allEmbeddings(model: string): { id: number; vector: number[] }[]
 export function resetAll() {
   db.exec(`DELETE FROM audit; DELETE FROM benefits; DELETE FROM messages; DELETE FROM decisions; DELETE FROM assessments;
            DELETE FROM ai_triage; DELETE FROM intake_log; DELETE FROM field_values; DELETE FROM embeddings;
-           DELETE FROM readiness; DELETE FROM supporters; DELETE FROM opportunities; DELETE FROM settings; DELETE FROM sqlite_sequence;`);
+           DELETE FROM readiness; DELETE FROM supporters; DELETE FROM asks; DELETE FROM opportunities; DELETE FROM settings; DELETE FROM sqlite_sequence;`);
 }
