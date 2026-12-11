@@ -2,7 +2,7 @@
 
 import { completeness, isActive, isFilled, MIN_CONFIDENCE, type IntakeState } from "@/lib/intake/controller";
 import { displayValue, fieldDef, optionLabel, type FieldDef, type FieldValue } from "@/lib/intake/schema";
-import { hoursPerMonth } from "@/lib/scoring";
+import { hoursPerMonth, hoursPerYear, WORK_WEEK_HOURS } from "@/lib/scoring";
 
 const SHOWN = new Set(["problem", "team", "business_area", "source", "frequency", "people", "duration", "outcome", "impact", "tools", "data", "urgency", "deadline", "owner", "contact"]);
 
@@ -16,7 +16,10 @@ export default function LiveCard({ state, defs, editing, onJump }: { state: Inta
   const asking = editing ?? (state.pending?.type === "field" ? state.pending.field : null);
   const aiCount = Object.values(f).filter((v) => v.source === "ai" && v.confidence >= MIN_CONFIDENCE).length;
   const title = String(f.problem?.value ?? "").split(/(?<=[.!?])\s/)[0];
-  const hours = hoursPerMonth(f);
+  // Only show staff time once how often and how long are both known (otherwise it reads as 0).
+  const known = !!f.frequency && !!f.duration;
+  const hours = known ? hoursPerMonth(f) : null;
+  const year = known ? hoursPerYear(f) : null;
   const once = f.frequency?.value === "once";
   const extraFields = defs.filter((d) => !SHOWN.has(d.key) && isActive(d, state));
 
@@ -55,9 +58,12 @@ export default function LiveCard({ state, defs, editing, onJump }: { state: Inta
           </button>
         ))}
       </div>
-      <div className="flex items-baseline justify-between px-5 pt-3 text-[12px] text-muted">
-        <span>Estimated staff time today</span>
-        <span className="text-[15px] font-semibold text-ink tabular-nums">{hours != null ? `${hours} h / month` : once ? "One-off" : "–"}</span>
+      <div className="flex items-start justify-between px-5 pt-3 text-[12px] text-muted">
+        <span>Staff time today</span>
+        <span className="text-right">
+          <span className="block text-[15px] font-semibold text-ink tabular-nums">{year != null ? `${year.toLocaleString("en-GB")} h a year` : once ? "One-off" : "–"}</span>
+          {hours != null && <span className="block tabular-nums">{hours} h a month{year != null && year >= WORK_WEEK_HOURS ? ` · about ${Math.round(year / WORK_WEEK_HOURS)} working weeks` : ""}</span>}
+        </span>
       </div>
 
       <div className="mt-3 divide-y divide-line border-t border-line">

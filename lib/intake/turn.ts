@@ -1,6 +1,7 @@
 import "server-only";
 import { aiEnabled } from "../ai/provider";
 import { extract, phrase, readiness } from "../ai/interviewer";
+import { bandFor, cleanAmount } from "./amount";
 import { BASE, cleanValue, displayValue, fieldDef, type FieldDef, type Fields } from "./schema";
 import {
   hasEvidence, isActive, isGrounded, mergeExtracted, MIN_CONFIDENCE, missingFields, nextAction,
@@ -34,9 +35,11 @@ export async function processTurn(prev: IntakeState, input: TurnInput, maxFollow
   // Structured answer.
   if (input.answer) {
     const def = fieldDef(input.answer.field, defs);
-    const v = def ? cleanValue(def, input.answer.value) : null;
+    // An exact amount ("3 times a week") is stored with its band ("weekly"), so scoring is unchanged.
+    const amount = def ? cleanAmount(def.key, input.answer.value) : null;
+    const v = def ? (amount ? bandFor(def.key, amount) : cleanValue(def, input.answer.value)) : null;
     if (def && v != null) {
-      s.fields[def.key] = { value: v, source: input.silent ? "confirmed" : "user", confidence: 1 };
+      s.fields[def.key] = { value: v, source: input.silent ? "confirmed" : "user", confidence: 1, ...(amount ? { amount } : {}) };
       s.transcript.push({ role: "user", text: def.kind === "contact" ? "(contact details)" : displayValue(def.key, s.fields[def.key], defs), field: def.key });
     }
     if (input.silent) {

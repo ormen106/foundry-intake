@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { completeness, MIN_CONFIDENCE, type IntakeState } from "@/lib/intake/controller";
-import { displayValue, fieldDef, type FieldDef, type Option } from "@/lib/intake/schema";
+import { AMOUNT_SPEC, amountFromBand, amountText, bandFor, cleanAmount, hasAmount, UNIT_LABEL, type AmountUnit } from "@/lib/intake/amount";
+import { displayValue, fieldDef, type FieldDef, type Fields, type Option } from "@/lib/intake/schema";
+import { hoursPerYear, WORK_WEEK_HOURS } from "@/lib/scoring";
 import type { TurnInput } from "@/lib/intake/turn";
 import LiveCard from "./LiveCard";
 
@@ -24,6 +26,8 @@ function loadDraft(): IntakeState | null {
 type Q = {
   id: string; title: string; help?: string; kind: FieldDef["kind"]; options?: Option[]; exclusive?: string[];
   scale?: { low: string; high: string }; placeholder?: string; allowUnsure?: boolean; followUp?: string; section: string;
+  /** Answered as a number and a unit ("3 times a week") rather than a band. */
+  amount?: boolean;
 };
 
 function questionFor(s: IntakeState, editing: string | null, defs: FieldDef[]): Q | null {
@@ -35,6 +39,7 @@ function questionFor(s: IntakeState, editing: string | null, defs: FieldDef[]): 
       id: d.key, title: (!editing && s.prompt) || d.question, help: d.help, kind: d.kind, options: d.options, exclusive: d.exclusive,
       scale: d.scale, placeholder: d.placeholder, allowUnsure: d.kind === "text" && !["problem", "outcome", "team"].includes(d.key),
       followUp: editing ? undefined : s.activated?.find((a) => a.key === d.key)?.reason, section: d.label,
+      amount: hasAmount(d.key),
     };
   }
   if (p?.type === "extra") {
@@ -203,7 +208,7 @@ function QuestionView({ q, s, busy, persona, onAnswer }: {
     const onKey = (e: KeyboardEvent) => {
       if (busy || (e.target as HTMLElement).closest("input, textarea, select") || e.metaKey || e.ctrlKey) return;
       if (q.kind === "scale" && /^[1-5]$/.test(e.key)) onAnswer(e.key);
-      if ((q.kind === "choice" || q.kind === "multi") && q.options) {
+      if ((q.kind === "choice" || q.kind === "multi") && q.options && !q.amount) {
         const o = q.options[KEYS.indexOf(e.key.toUpperCase())];
         if (!o) return;
         if (q.kind === "choice") onAnswer(o.value);
@@ -251,7 +256,9 @@ function QuestionView({ q, s, busy, persona, onAnswer }: {
           </div>
         )}
 
-        {q.kind === "choice" && (
+        {q.amount && <AmountInput q={q} fields={s.fields} current={fv && (fv.source !== "ai" || fv.confidence >= MIN_CONFIDENCE) ? fv : undefined} busy={busy} onAnswer={onAnswer} />}
+
+        {q.kind === "choice" && !q.amount && (
           <div className="grid gap-2.5 sm:grid-cols-2">
             {q.options!.map((o, i) => (
               <button key={o.value} disabled={!!busy} onClick={() => onAnswer(o.value)} className={option(current === o.value)}>
@@ -340,6 +347,67 @@ function Done({ code, token }: { code: string; token: string }) {
           <Link href={path} className="btn btn-primary">Open tracking page</Link>
           <button onClick={async () => { await navigator.clipboard.writeText(location.origin + path); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="btn btn-secondary">{copied ? "Link copied" : "Copy link"}</button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** How often / how many / how long, as a number and a unit, with a live "hours a year" line. */
+function AmountInput({ q, fields, current, busy, onAnswer }: {
+  q: Q; fields: Fields; current?: Fields[string]; busy: false | "reading" | "saving"; onAnswer: (v: unknown) => void;
+}) {
+  const key = q.id;
+  const spec = AMOUNT_SPEC[key];
+  const start = current?.amount ?? (typeof current?.value === "string" ? amountFromBand(key, current.value) : null);
+  const [n, setN] = useState(start ? String(start.n) : "");
+  const [unit, setUnit] = useState<AmountUnit>(start?.unit ?? (key === "frequency" ? "per_week" : key === "duration" ? "hours" : "people"));
+  const amount = cleanAmount(key, { n, unit });
+
+  // What the answer means across the team, before it is sent.
+  const preview: Fields = amount ? { ...fields, [key]: { value: bandFor(key, amount), amount, source: "user", confidence: 1 } } : fields;
+  const year = amount && preview.frequency && preview.duration ? hoursPerYear(preview) : null;
+
+  const go = () => amount && onAnswer({ amount });
+  const chip = (on: boolean) =>
+    `rounded-lg px-3.5 py-2 text-[15px] transition ${on ? "bg-ink text-canvas shadow-[var(--shadow-2)]" : "bg-surface shadow-[var(--shadow-1)] hover:shadow-[0_0_0_1px_var(--line-strong),var(--shadow-1)]"}`;
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3 text-[20px]">
+        <input type="number" inputMode="decimal" autoFocus min={key === "people" ? 1 : 0.5} max={spec.max} step={key === "people" ? 1 : 0.5}
+          value={n} disabled={!!busy} onChange={(e) => setN(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") go(); }}
+          aria-label={`${q.title} (number)`}
+          className="input h-14 !w-28 flex-none text-center text-[24px] font-semibold tabular-nums" />
+        {key === "frequency" && <span className="text-ink-soft">{Number(n) === 1 ? "time" : "times"}</span>}
+        {spec.units.length > 1 ? (
+          <div role="radiogroup" aria-label="Unit" className="flex flex-wrap gap-2">
+            {spec.units.map((u) => (
+              <button key={u} type="button" role="radio" aria-checked={unit === u} disabled={!!busy} onClick={() => setUnit(u)} className={chip(unit === u)}>
+                {UNIT_LABEL[u]}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="text-ink-soft">{Number(n) === 1 ? "person" : "people"}</span>
+        )}
+        {key === "duration" && <span className="text-ink-soft">each time</span>}
+      </div>
+
+      <p className="mt-4 min-h-[24px] text-[15px] text-muted" aria-live="polite">
+        {amount && year != null && year > 0 ? (
+          <>
+            {amountText(key, amount)} · <span className="font-semibold text-ink">about {year.toLocaleString("en-GB")} hours a year</span>
+            {year >= WORK_WEEK_HOURS ? <> across the team, roughly {Math.round(year / WORK_WEEK_HOURS)} working {Math.round(year / WORK_WEEK_HOURS) === 1 ? "week" : "weeks"}</> : " across the team"}
+          </>
+        ) : amount ? amountText(key, amount) : n ? "Enter a number above zero." : " "}
+      </p>
+
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <button disabled={!!busy || !amount} onClick={go} className="btn btn-primary btn-lg">Continue</button>
+        <span className="hidden text-[12px] text-faint sm:inline">Enter</span>
+        {key === "frequency" && !busy && <button onClick={() => onAnswer("once")} className="btn btn-ghost">It&apos;s a one-off</button>}
+        {key === "people" && !busy && <button onClick={() => onAnswer({ amount: { n: 1, unit: "people" } })} className="btn btn-ghost">Just me</button>}
       </div>
     </div>
   );

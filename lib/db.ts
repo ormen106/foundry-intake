@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS field_values (
   source TEXT NOT NULL,
   confidence REAL NOT NULL,
   quote TEXT,
+  amount TEXT,
   PRIMARY KEY (opportunity_id, key)
 );
 CREATE TABLE IF NOT EXISTS intake_log (
@@ -247,6 +248,9 @@ function open() {
   const old = d.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='requests'`).get();
   if (old) d.exec(`DROP TABLE IF EXISTS messages; DROP TABLE IF EXISTS requests;`);
   d.exec(SCHEMA);
+  // Exact amounts (how often / how many / how long) were added after launch.
+  const cols = d.prepare(`PRAGMA table_info(field_values)`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === "amount")) d.exec(`ALTER TABLE field_values ADD COLUMN amount TEXT`);
   return d;
 }
 
@@ -350,8 +354,8 @@ export const createOpportunity = db.transaction((o: NewOpportunity): Opportunity
       String(f.source?.value ?? "individual"), contact[0], contact[1], o.level, at, at, at,
     );
   const id = Number(info.lastInsertRowid);
-  const fv = db.prepare(`INSERT INTO field_values (opportunity_id, key, value, source, confidence, quote) VALUES (?, ?, ?, ?, ?, ?)`);
-  for (const [k, v] of Object.entries(f)) fv.run(id, k, JSON.stringify(v.value), v.source, v.confidence, v.quote ?? null);
+  const fv = db.prepare(`INSERT INTO field_values (opportunity_id, key, value, source, confidence, quote, amount) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  for (const [k, v] of Object.entries(f)) fv.run(id, k, JSON.stringify(v.value), v.source, v.confidence, v.quote ?? null, v.amount ? JSON.stringify(v.amount) : null);
   const tl = db.prepare(`INSERT INTO intake_log (opportunity_id, role, text, field, reason, extra) VALUES (?, ?, ?, ?, ?, ?)`);
   for (const t of o.transcript) tl.run(id, t.role, t.text, t.field ?? null, t.reason ?? null, t.extra ? 1 : 0);
   audit(id, { name: contact[0], role: "requester" }, "opportunity.submitted", {
@@ -379,9 +383,12 @@ export function listByRequester(email: string): Opportunity[] {
 
 export function getFields(id: number): Fields {
   const rows = db.prepare(`SELECT * FROM field_values WHERE opportunity_id = ?`).all(id) as {
-    key: string; value: string; source: "user" | "ai" | "confirmed"; confidence: number; quote: string | null;
+    key: string; value: string; source: "user" | "ai" | "confirmed"; confidence: number; quote: string | null; amount: string | null;
   }[];
-  return Object.fromEntries(rows.map((r) => [r.key, { value: JSON.parse(r.value), source: r.source, confidence: r.confidence, quote: r.quote ?? undefined }]));
+  return Object.fromEntries(rows.map((r) => [r.key, {
+    value: JSON.parse(r.value), source: r.source, confidence: r.confidence, quote: r.quote ?? undefined,
+    amount: r.amount ? JSON.parse(r.amount) : undefined,
+  }]));
 }
 
 export function getIntakeLog(id: number): Turn[] {

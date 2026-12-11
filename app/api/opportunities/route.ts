@@ -1,6 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { createOpportunity } from "@/lib/db";
 import { finalFields, isComplete, type IntakeState } from "@/lib/intake/controller";
+import { bandFor, cleanAmount } from "@/lib/intake/amount";
 import { cleanValue, fieldDef, type Fields } from "@/lib/intake/schema";
 import { runTriage } from "@/lib/ai/triage";
 
@@ -15,10 +16,13 @@ export async function POST(req: Request) {
   const fields: Fields = {};
   for (const [k, v] of Object.entries(finalFields(s.fields))) {
     const def = fieldDef(k);
-    const clean = def ? cleanValue(def, v.value) : null;
+    // An exact amount wins over the client's band: the band is recomputed from it.
+    const amount = def && v.amount ? cleanAmount(k, v.amount) : null;
+    const clean = def ? (amount ? bandFor(k, amount) : cleanValue(def, v.value)) : null;
     if (def && clean != null) {
       fields[k] = {
         value: clean,
+        ...(amount ? { amount } : {}),
         source: v.source === "ai" ? "ai" : v.source === "confirmed" ? "confirmed" : "user",
         confidence: Math.max(0, Math.min(1, Number(v.confidence) || 0)),
         quote: v.quote ? String(v.quote).slice(0, 200) : undefined,

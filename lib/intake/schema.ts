@@ -5,6 +5,7 @@
 // add their own (Admin → Questions). Everything here is plain data, so the
 // bank can be stored, edited and sent to the browser.
 import { BUSINESS_AREAS, type CriterionKey } from "../config";
+import { amountText, type Amount } from "./amount";
 
 export type FieldKind = "text" | "choice" | "multi" | "scale" | "date" | "contact";
 export type Option = { value: string; label: string };
@@ -19,6 +20,8 @@ export type FieldValue = {
   source: "user" | "ai" | "confirmed";
   confidence: number; // 0–1
   quote?: string; // the requester's words the AI based this on
+  /** The exact number the person gave (how often / how many / how long). `value` then holds its band. */
+  amount?: Amount;
 };
 export type Fields = Record<string, FieldValue>;
 
@@ -269,6 +272,7 @@ export function optionLabel(key: string, v: string, defs: FieldDef[] = BASE): st
 export function displayValue(key: string, fv?: FieldValue, defs: FieldDef[] = BASE): string {
   if (!fv) return "";
   const v = fv.value;
+  if (fv.amount && !Array.isArray(v)) return amountText(key, fv.amount);
   if (key === "contact" && Array.isArray(v)) return v.filter(Boolean).join(" · ");
   if (Array.isArray(v)) return v.map((x) => optionLabel(key, x, defs)).join(", ");
   const def = fieldDef(key, defs);
