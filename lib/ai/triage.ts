@@ -63,6 +63,15 @@ export const similarText = (f: Fields) => `${f.problem?.value ?? ""}\n${f.outcom
 export async function findSimilar(text: string, excludeId?: number) {
   const { vector, model } = await aiEmbed(text, () => mockEmbed(text));
   const open = new Set(listOpportunities().filter((o) => !["closed", "rejected"].includes(o.stage) && o.id !== excludeId).map((o) => o.id));
+  // Requests stored under another embedding model (e.g. demo data seeded with the simulator,
+  // then searched with the live model) can't be compared: embed them now with this model.
+  const have = new Set(allEmbeddings(model).map((e) => e.id));
+  const missing = [...open].filter((id) => !have.has(id)).slice(0, 40);
+  await Promise.all(missing.map(async (id) => {
+    const t = similarText(getFields(id));
+    const e = await aiEmbed(t, () => mockEmbed(t));
+    if (e.model === model) saveEmbedding(id, e.vector, model);
+  }));
   const threshold = model.startsWith("simulator") ? 0.55 : 0.82;
   const best = allEmbeddings(model)
     .filter((e) => open.has(e.id) && e.vector.length === vector.length)
