@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { getFields, getMessages, getOpportunityByToken } from "@/lib/db";
+import { getFields, getMessages, getOpportunityByToken, openAsk } from "@/lib/db";
+import { laterMissing } from "@/lib/intake/ask";
+import AskRound from "@/components/intake/AskRound";
+import { editorQFor } from "@/lib/intake/editor";
+import LaterDetails from "@/components/intake/LaterDetails";
 import { displayValue } from "@/lib/intake/schema";
 import { getDefs } from "@/lib/questions";
 import { REQUESTER_STEPS, requesterStatus } from "@/lib/requester";
@@ -20,6 +24,8 @@ export default async function Track({ params }: PageProps<"/track/[token]">) {
   const f = getFields(o.id);
   const defs = getDefs();
   const offTrack = ["on_hold", "redirected", "rejected"].includes(o.stage);
+  const ask = o.stage === "more_info" ? openAsk(o.id) : null;
+  const persona = { name: o.requesterName, email: o.requesterEmail };
 
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12">
@@ -43,8 +49,17 @@ export default async function Track({ params }: PageProps<"/track/[token]">) {
         <section className="mt-10 space-y-5">
           <h2 className="text-[15px] font-semibold">Messages</h2>
           <Thread messages={messages} viewer="requester" />
-          {o.stage === "more_info" && <ReplyBox token={token} />}
+          {o.stage === "more_info" && (ask ? (
+            <>
+              <AskRound token={token} questions={ask.questions} byAi={ask.byAi} fields={f} persona={persona} />
+              <details className="text-[13px]"><summary className="cursor-pointer text-muted hover:text-ink">Or write a reply instead</summary><div className="mt-3"><ReplyBox token={token} /></div></details>
+            </>
+          ) : <ReplyBox token={token} />)}
         </section>
+      )}
+
+      {!ask && !["redirected", "rejected", "closed"].includes(o.stage) && (
+        <LaterDetails token={token} qs={laterMissing(f, defs).map(editorQFor)} fields={f} persona={persona} />
       )}
 
       <details className="card group mt-10">

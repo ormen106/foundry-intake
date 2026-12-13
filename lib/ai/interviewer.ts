@@ -27,7 +27,7 @@ export type ReadinessResult = {
 // "if needed" questions (they exist to be ASKED when triage needs them, so guessing them defeats the point).
 // Ask-only fields (urgency, owner, source…) are about the request, not the problem: never offered to the model.
 const extractable = (defs: FieldDef[]) =>
-  defs.filter((f) => f.kind !== "contact" && f.kind !== "scale" && f.mode === "always" && !ASK_ONLY_FIELDS.has(f.key));
+  defs.filter((f) => f.kind !== "contact" && f.kind !== "scale" && (f.mode === "always" || f.mode === "later") && !ASK_ONLY_FIELDS.has(f.key));
 
 const describeFields = (defs: FieldDef[]) =>
   extractable(defs).map(

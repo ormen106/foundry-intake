@@ -107,14 +107,14 @@ const KIND_LABEL: Record<string, string> = {
   advance: "accepted the request", more_info: "asked a question", hold: "put it on hold", redirect: "redirected it",
   reject: "declined it", update: "posted an update", reply: "replied",
 };
-const PATH_LABEL: Record<string, string> = { ai: "AI draft", ai_edited: "AI draft, edited", ai_steered: "AI draft, steered" };
+const PATH_LABEL: Record<string, string> = { ai: "AI draft", ai_edited: "AI draft, edited", ai_steered: "AI draft, steered", ai_auto: "sent automatically" };
 
 export function Thread({ messages, viewer }: { messages: Message[]; viewer: "foundry" | "requester" }) {
   if (!messages.length) return null;
   return (
     <ol className="space-y-4">
       {messages.map((m) => {
-        const who = m.role === "foundry" ? (viewer === "foundry" ? m.author : "AI Foundry") : viewer === "requester" ? "You" : m.author;
+        const who = m.role === "foundry" ? (viewer === "foundry" || m.composePath === "ai_auto" ? m.author : "AI Foundry") : viewer === "requester" ? "You" : m.author;
         return (
           <li key={m.id}>
             <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
@@ -122,7 +122,7 @@ export function Thread({ messages, viewer }: { messages: Message[]; viewer: "fou
               <span>{KIND_LABEL[m.kind] ?? m.kind}</span>
               <span>·</span>
               <span>{timeAgo(m.createdAt)}</span>
-              {viewer === "foundry" && m.composePath && PATH_LABEL[m.composePath] && <AiTag>{PATH_LABEL[m.composePath].replace("AI draft", "draft").replace(/^draft$/, "draft sent as is")}</AiTag>}
+              {(viewer === "foundry" || m.composePath === "ai_auto") && m.composePath && PATH_LABEL[m.composePath] && <AiTag>{PATH_LABEL[m.composePath].replace("AI draft", "draft").replace(/^draft$/, "draft sent as is")}</AiTag>}
             </p>
             <p className="card-flat mt-1.5 px-4 py-3 text-[14px] leading-relaxed whitespace-pre-line">{m.body}</p>
           </li>

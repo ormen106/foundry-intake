@@ -1,7 +1,8 @@
 // The intake controller: plain, deterministic code. It decides WHAT is asked
 // next. The AI only helps (reading answers to pre-fill other fields, phrasing,
 // and choosing follow-up questions). The AI can never end the intake.
-import { BASE, condOk, type FieldDef, type Fields } from "./schema";
+import { bandFor, cleanAmount } from "./amount";
+import { BASE, cleanValue, condOk, fieldDef, type FieldDef, type Fields } from "./schema";
 
 export type Level = 0 | 1 | 2 | 3;
 
@@ -56,7 +57,7 @@ export function initialState(level: Level): IntakeState {
 
 /** Is this question part of the form right now? */
 export function isActive(d: FieldDef, s: Pick<IntakeState, "level" | "fields" | "activated">): boolean {
-  if (d.mode === "off" || !condOk(d.when, s.fields)) return false;
+  if (d.mode === "off" || d.mode === "later" || !condOk(d.when, s.fields)) return false;
   if (d.mode === "if_needed") return s.level < 2 || (s.activated ?? []).some((a) => a.key === d.key);
   return true;
 }
@@ -94,6 +95,17 @@ export function nextAction(s: IntakeState, maxFollowUps: number, defs: FieldDef[
   const contact = defs.find((d) => d.key === "contact");
   if (contact && !isFilled(contact, s.fields)) return { type: "field", field: "contact" };
   return { type: "confirm" };
+}
+
+/**
+ * The team's own question for a criterion triage is unsure about, if one is not yet asked.
+ * Questions for this kind of task (with a branch condition that holds) come before general ones.
+ */
+export function pickBankQuestion(s: Pick<IntakeState, "level" | "fields" | "activated">, criterion: string, defs: FieldDef[] = BASE): FieldDef | undefined {
+  const open = defs.filter(
+    (d) => d.mode === "if_needed" && d.criterion === criterion && condOk(d.when, s.fields) && !isActive(d, s) && !s.fields[d.key],
+  );
+  return open.find((d) => d.when) ?? open[0];
 }
 
 /** Merge AI-extracted values without overwriting anything the person typed or confirmed. */
@@ -175,4 +187,28 @@ export function finalFields(fields: Fields, defs: FieldDef[] = BASE): Fields {
 
 export function isComplete(s: Pick<IntakeState, "level" | "fields" | "activated">, defs: FieldDef[] = BASE): boolean {
   return defs.every((d) => !d.required || !isActive(d, s) || isFilled(d, s.fields));
+}
+
+/**
+ * Re-validate a draft's values on the server (never trust the browser's state):
+ * only fields whose branch still applies, each cleaned against its definition.
+ * An exact amount wins over the band sent with it: the band is recomputed.
+ */
+export function cleanFields(raw: Fields, defs: FieldDef[] = BASE): Fields {
+  const fields: Fields = {};
+  for (const [k, v] of Object.entries(finalFields(raw, defs))) {
+    const def = fieldDef(k, defs);
+    const amount = def && v.amount ? cleanAmount(k, v.amount) : null;
+    const clean = def ? (amount ? bandFor(k, amount) : cleanValue(def, v.value)) : null;
+    if (def && clean != null) {
+      fields[k] = {
+        value: clean,
+        ...(amount ? { amount } : {}),
+        source: v.source === "ai" ? "ai" : v.source === "confirmed" ? "confirmed" : "user",
+        confidence: Math.max(0, Math.min(1, Number(v.confidence) || 0)),
+        quote: v.quote ? String(v.quote).slice(0, 200) : undefined,
+      };
+    }
+  }
+  return fields;
 }

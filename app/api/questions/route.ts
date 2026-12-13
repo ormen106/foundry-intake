@@ -5,7 +5,7 @@ import { BASE_FIELDS, slug, type CustomQuestion, type Mode, type QuestionBank, t
 import { saveBank } from "@/lib/questions";
 import { fail } from "@/lib/api";
 
-const MODES: Mode[] = ["always", "if_needed", "off"];
+const MODES: Mode[] = ["always", "if_needed", "later", "off"];
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
 const crit = (v: unknown) => (CRITERIA.some((c) => c.key === v) ? (v as CriterionKey) : undefined);
 

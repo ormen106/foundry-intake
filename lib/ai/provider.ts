@@ -42,6 +42,12 @@ const provider = createOpenAICompatible({
   },
 });
 
+// Some providers (e.g. Groq, Cerebras) have no embeddings API: embeddings can come from another
+// OpenAI-compatible endpoint. Unset → the same endpoint as the chat models.
+const embedProvider = process.env.AI_EMBED_BASE_URL
+  ? createOpenAICompatible({ name: "embed", baseURL: process.env.AI_EMBED_BASE_URL, apiKey: process.env.AI_EMBED_API_KEY })
+  : provider;
+
 /** Token use per live call (read by the evaluation to report cost per request). */
 export type UsageEntry = { name: string; tier: Tier | "embed"; model: string; inputTokens: number; outputTokens: number; ms: number };
 export const usageLog: UsageEntry[] = [];
@@ -128,7 +134,7 @@ export async function aiEmbed(value: string, mock: () => number[]): Promise<{ ve
     try {
       const t = Date.now();
       const { embedding, usage } = await embed({
-        model: provider.embeddingModel(EMBED_MODEL),
+        model: embedProvider.embeddingModel(EMBED_MODEL),
         value,
         abortSignal: AbortSignal.timeout(30_000),
       });

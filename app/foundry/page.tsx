@@ -3,7 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { can, currentActor } from "@/lib/auth";
 import { STAGES } from "@/lib/config";
-import { getSettings, getTriage } from "@/lib/db";
+import { getSettings, getTriage, supporterCounts } from "@/lib/db";
 import { metrics } from "@/lib/metrics";
 import { BarList } from "@/components/charts";
 import OppRow from "@/components/foundry/OppRow";
@@ -17,6 +17,7 @@ export default async function Overview() {
   if (!can(actor.role, "foundry")) return <NoAccess need="Foundry team" />;
   const m = metrics();
   const labels = getSettings().stageLabels;
+  const joined = supporterCounts();
   const top = m.opps.filter((o) => o.stage === "new").sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1)).slice(0, 6);
   const pct = (x: number | null) => (x == null ? "–" : `${Math.round(x * 100)}%`);
 
@@ -48,7 +49,7 @@ export default async function Overview() {
             <Link href="/foundry/inbox" className="text-[13px] text-muted hover:text-ink">All</Link>
           </div>
           <ul className="card divide-y divide-line overflow-hidden">
-            {top.length ? top.map((o) => <OppRow key={o.id} o={o} suggestion={getTriage(o.id)?.data.suggestedOutcome} />) : <li className="p-6 text-sm text-muted">No requests awaiting a decision.</li>}
+            {top.length ? top.map((o) => <OppRow key={o.id} o={o} suggestion={getTriage(o.id)?.data.suggestedOutcome} joined={joined.get(o.id)} />) : <li className="p-6 text-sm text-muted">No requests awaiting a decision.</li>}
           </ul>
         </section>
         <div className="space-y-6">

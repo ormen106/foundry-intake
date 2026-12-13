@@ -1,8 +1,9 @@
+import { laterMissing } from "@/lib/intake/ask";
 import { describe, expect, it } from "vitest";
 import {
   completeness, finalFields, hasEvidence, initialState, isComplete, isGrounded, mergeExtracted, nextAction, type IntakeState,
 } from "@/lib/intake/controller";
-import type { Fields } from "@/lib/intake/schema";
+import { BASE, type Fields } from "@/lib/intake/schema";
 
 const user = (v: string | string[]) => ({ value: v, source: "user" as const, confidence: 1 });
 const ai = (v: string | string[], confidence = 0.9) => ({ value: v, source: "ai" as const, confidence });
@@ -42,13 +43,16 @@ describe("intake controller", () => {
     expect(nextAction(withFields(1, f), 3)).toEqual({ type: "field", field: "outcome" });
   });
 
-  it("branches: one-off tasks skip 'people'; a hard deadline adds 'deadline'", () => {
+  it("branches: one-off tasks skip 'people'; the deadline date is asked after sending, not in the form", () => {
     const f = full();
     delete f.people;
     f.frequency = user("once");
     expect(nextAction(withFields(1, f), 3)).toEqual({ type: "field", field: "contact" }); // 'people' not asked
     f.urgency = user("deadline");
-    expect(nextAction(withFields(1, f), 3)).toEqual({ type: "field", field: "deadline" });
+    expect(nextAction(withFields(1, f), 3)).toEqual({ type: "field", field: "contact" });
+    expect(laterMissing(f, BASE).map((d) => d.key)).toContain("deadline");
+    delete f.urgency;
+    expect(laterMissing(f, BASE).map((d) => d.key)).not.toContain("deadline");
   });
 
   it("Guided (level 1) goes straight to contact; Adaptive (level 2) runs a readiness check first", () => {

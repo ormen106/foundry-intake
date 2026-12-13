@@ -27,7 +27,7 @@ export default function GovSummary({ summary, canPrepare }: { summary: S | null;
         <p className="mt-3 text-[12px] text-muted">Approved by {summary.approvedBy}. Drafted with AI from the figures below.</p>
       </section>
     ) : (
-      <section className="card-flat p-6 text-[13px] text-muted">The summary for this period has not been approved yet.</section>
+      <section className="card-flat p-6 text-[13px] text-muted">The summary for this period has not been approved yet. The Digital Project Manager drafts it with AI and approves it; it appears here once approved.</section>
     );
   }
 

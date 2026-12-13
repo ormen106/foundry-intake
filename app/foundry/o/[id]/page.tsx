@@ -4,13 +4,14 @@ import { connection } from "next/server";
 import { can, currentActor } from "@/lib/auth";
 import { ACTUAL_BENEFIT_STAGES, FAST_LANE, OUTCOMES } from "@/lib/config";
 import {
-  getAssessments, getBenefits, getDecisions, getFields, getIntakeLog, getMessages, getOpportunity, getReadiness, getSettings, getTriage, listAudit, refOf,
+  getAssessments, getBenefits, getDecisions, getFields, getIntakeLog, getMessages, getOpportunity, getReadiness, getSettings, getTriage, listAudit, listSupporters, refOf,
 } from "@/lib/db";
 import { getDefs } from "@/lib/questions";
-import { QUADRANT_LABEL } from "@/lib/scoring";
+import { hoursPerYear, QUADRANT_LABEL } from "@/lib/scoring";
 import Assessment from "@/components/foundry/Assessment";
 import Benefits from "@/components/foundry/Benefits";
 import Brief from "@/components/foundry/Brief";
+import Supporters from "@/components/foundry/Supporters";
 import DecisionComposer from "@/components/foundry/DecisionComposer";
 import Delivery from "@/components/foundry/Delivery";
 import Readiness from "@/components/foundry/Readiness";
@@ -77,6 +78,7 @@ export default async function OpportunityPage({ params }: PageProps<"/foundry/o/
           {o.triageStatus === "failed" && <div className="card-flat px-5 py-4 text-[13px] text-muted">No AI assessment for this request (AI switched off or unavailable). Score it manually.</div>}
           <Assessment id={o.id} rows={getAssessments(o.id)} weights={settings.weights} canEdit={can(actor.role, "assess")} />
           <Brief fields={fields} log={getIntakeLog(o.id)} defs={getDefs()} />
+          <Supporters rows={listSupporters(o.id)} ownHours={hoursPerYear(fields)} defs={getDefs()} />
           <Benefits id={o.id} rows={getBenefits(o.id)} canActual={ACTUAL_BENEFIT_STAGES.includes(o.stage)} canEdit={can(actor.role, "deliver")} />
           <section className="card p-6">
             <h2 className="mb-4 text-[15px] font-semibold">Messages</h2>
