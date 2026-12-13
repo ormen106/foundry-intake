@@ -273,7 +273,7 @@ function open(): Database.Database {
     // libsql has the same synchronous API as better-sqlite3, so the queries below are unchanged.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const Libsql = require("libsql") as new (url: string, opts: { authToken?: string }) => Database.Database;
-    const d = new Libsql(REMOTE_URL, { authToken: REMOTE_TOKEN });
+    const d = normalised(new Libsql(REMOTE_URL, { authToken: REMOTE_TOKEN }));
     d.exec("PRAGMA foreign_keys = ON");
     return migrate(d);
   }
@@ -283,6 +283,29 @@ function open(): Database.Database {
   d.pragma("journal_mode = WAL");
   d.pragma("foreign_keys = ON");
   return migrate(d);
+}
+
+/**
+ * Remote rows differ from local ones in two ways: Turso stores keyword column names in
+ * upper case (KEY, ACTION), and every row carries a _metadata field. Undo both, so rows
+ * look exactly as they do from a local SQLite file.
+ */
+function normalised(d: Database.Database): Database.Database {
+  const fix = (r: unknown) => {
+    if (!r || typeof r !== "object") return r;
+    const o: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(r)) if (k !== "_metadata") o[/[a-z]/.test(k) ? k : k.toLowerCase()] = v;
+    return o;
+  };
+  const prepare = d.prepare.bind(d);
+  d.prepare = ((sql: string) => {
+    const st = prepare(sql);
+    const get = st.get.bind(st), all = st.all.bind(st);
+    st.get = ((...a: unknown[]) => fix(get(...a))) as typeof st.get;
+    st.all = ((...a: unknown[]) => all(...a).map(fix)) as typeof st.all;
+    return st;
+  }) as typeof d.prepare;
+  return d;
 }
 
 function migrate(d: Database.Database) {
