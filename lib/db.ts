@@ -103,9 +103,12 @@ export type TriageRecord = {
   createdAt: string;
 };
 
-// On Vercel the deployment is read-only, so the demo database seeded at build
-// time (data/demo.db) is copied to /tmp on first use. Each server instance gets
-// its own copy, which resets when the instance is recycled: fine for a demo.
+// Where the data lives:
+// - Live (Vercel): one shared libSQL database (Turso), so every server instance sees
+//   the same requests. Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.
+// - Local: a SQLite file in data/.
+// Without the Turso variables on Vercel, the build-time seed (data/demo.db) is copied
+// to /tmp per instance: each instance then has its own copy (Troy's B03/B05/B06/B11/B17/B18).
 const SEED_DB = path.join(process.cwd(), "data", "demo.db");
 const DB_PATH =
   process.env.DATABASE_PATH ??
@@ -262,12 +265,27 @@ CREATE INDEX IF NOT EXISTS idx_audit ON audit(opportunity_id);
 CREATE INDEX IF NOT EXISTS idx_benefits ON benefits(opportunity_id);
 `;
 
-function open() {
+const REMOTE_URL = process.env.TURSO_DATABASE_URL;
+const REMOTE_TOKEN = process.env.TURSO_AUTH_TOKEN;
+
+function open(): Database.Database {
+  if (REMOTE_URL) {
+    // libsql has the same synchronous API as better-sqlite3, so the queries below are unchanged.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Libsql = require("libsql") as new (url: string, opts: { authToken?: string }) => Database.Database;
+    const d = new Libsql(REMOTE_URL, { authToken: REMOTE_TOKEN });
+    d.exec("PRAGMA foreign_keys = ON");
+    return migrate(d);
+  }
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   if (process.env.VERCEL && !fs.existsSync(DB_PATH) && fs.existsSync(SEED_DB)) fs.copyFileSync(SEED_DB, DB_PATH);
   const d = new Database(DB_PATH);
   d.pragma("journal_mode = WAL");
   d.pragma("foreign_keys = ON");
+  return migrate(d);
+}
+
+function migrate(d: Database.Database) {
   // v1 prototype tables are replaced by the v2 model.
   const old = d.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='requests'`).get();
   if (old) d.exec(`DROP TABLE IF EXISTS messages; DROP TABLE IF EXISTS requests;`);
@@ -745,6 +763,20 @@ export function listSupporters(id: number): Supporter[] {
     id: r.id, name: r.name, email: r.email, team: r.team, businessArea: r.business_area,
     hoursPerYear: r.hours_per_year, fields: JSON.parse(r.fields), createdAt: r.created_at,
   }));
+}
+
+/** Requests this person joined instead of sending their own, newest first, with when they joined. */
+export function listJoinedBy(email: string): (Opportunity & { joinedAt: string })[] {
+  return (db.prepare(
+    `SELECT o.*, max(s.created_at) joined_at FROM supporters s JOIN opportunities o ON o.id = s.opportunity_id
+     WHERE lower(s.email) = lower(?) GROUP BY o.id ORDER BY joined_at DESC`,
+  ).all(email) as (OppRow & { joined_at: string })[]).map((r) => ({ ...toOpp(r), joinedAt: r.joined_at }));
+}
+
+/** How many people joined each request. */
+export function supporterCounts(): Map<number, number> {
+  const rows = db.prepare(`SELECT opportunity_id id, count(*) n FROM supporters GROUP BY opportunity_id`).all() as { id: number; n: number }[];
+  return new Map(rows.map((r) => [r.id, r.n]));
 }
 
 // ---------- embeddings ----------

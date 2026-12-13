@@ -16,6 +16,7 @@
     "@ai-sdk/openai-compatible": "^3.0.92",
     "ai": "^7.0.173",
     "better-sqlite3": "^13.2.0",
+    "libsql": "^0.5.29",
     "nanoid": "^6.0.2",
     "next": "16.4.6",
     "react": "19.3.0",

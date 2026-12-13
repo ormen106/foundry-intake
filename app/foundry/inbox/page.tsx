@@ -3,7 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { can, currentActor } from "@/lib/auth";
 import { BATCH_OUTCOMES } from "@/lib/config";
-import { getFields, getMessages, getTriage, listAsks, listOpportunities, type Opportunity } from "@/lib/db";
+import { getFields, getMessages, getTriage, listAsks, listOpportunities, supporterCounts, type Opportunity } from "@/lib/db";
 import { sentence } from "@/lib/intake/sentence";
 import { getDefs } from "@/lib/questions";
 import { hoursPerYear } from "@/lib/scoring";
@@ -31,6 +31,7 @@ export default async function Inbox({ searchParams }: PageProps<"/foundry/inbox"
   const all = listOpportunities();
   let rows = all.filter(tab.test);
   if (sort === "priority") rows = [...rows].sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1));
+  const joined = supporterCounts();
   const fast = all.filter((o) => o.stage === "new" && o.fastLane).length;
 
   return (
@@ -73,7 +74,7 @@ export default async function Inbox({ searchParams }: PageProps<"/foundry/inbox"
           <BatchTriage rows={batchRows(rows)} />
         ) : rows.length ? (
           <ul className="card divide-y divide-line overflow-hidden">
-            {rows.map((o) => <OppRow key={o.id} o={o} suggestion={getTriage(o.id)?.data.suggestedOutcome} replied={o.stage === "new" && getMessages(o.id).at(-1)?.role === "requester"} aiAsked={o.stage === "more_info" && !!listAsks(o.id).at(-1)?.byAi} />)}
+            {rows.map((o) => <OppRow key={o.id} o={o} suggestion={getTriage(o.id)?.data.suggestedOutcome} replied={o.stage === "new" && getMessages(o.id).at(-1)?.role === "requester"} aiAsked={o.stage === "more_info" && !!listAsks(o.id).at(-1)?.byAi} joined={joined.get(o.id)} />)}
           </ul>
         ) : (
           <Empty title="No requests in this view" />
