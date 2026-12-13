@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The demo film has its own package and tooling.
+    "film/**",
   ]),
 ]);
 

@@ -26,43 +26,49 @@ const AREAS: [RegExp, string][] = [
 export function mockExtract(message: string, target: string | null): Extracted[] {
   const m = lower(message);
   const out: Extracted[] = [];
-  const add = (field: string, value: string, confidence = 0.75, quote = message.slice(0, 80)) =>
-    out.push({ field, value, confidence, quote });
+  // Quote the words around what matched (like a model would), short enough for the grounding rails.
+  const around = (re: RegExp) => {
+    const words = message.split(/\s+/);
+    const i = words.findIndex((_, n) => re.test(lower(words.slice(n, n + 4).join(" "))));
+    return i < 0 ? message.split(/\s+/).slice(0, 8).join(" ") : words.slice(Math.max(0, i - 2), i + 7).join(" ");
+  };
+  const add = (field: string, value: string, confidence = 0.75, quote?: RegExp | string) =>
+    out.push({ field, value, confidence, quote: typeof quote === "string" ? quote : around(quote ?? /./) });
 
-  if (/several times a day|many times a day|all day long|constantly/.test(m)) add("frequency", "several_day");
-  else if (/\bdaily\b|every day|each day/.test(m)) add("frequency", "daily");
-  else if (/weekly|every (week|mon|tue|wed|thu|fri)|each week|monday|friday/.test(m)) add("frequency", "weekly");
-  else if (/monthly|every month|each month|month[- ]end/.test(m)) add("frequency", "monthly");
-  else if (/one[- ]off|just once|single time/.test(m)) add("frequency", "once");
+  if (/several times a day|many times a day|all day long|constantly/.test(m)) add("frequency", "several_day", 0.75, /several times a day|many times a day|all day long|constantly/);
+  else if (/\bdaily\b|every day|each day/.test(m)) add("frequency", "daily", 0.75, /\bdaily\b|every day|each day/);
+  else if (/weekly|every (week|mon(?!th)|tue|wed|thu|fri)|each week|monday|friday/.test(m)) add("frequency", "weekly", 0.75, /weekly|every (week|mon(?!th)|tue|wed|thu|fri)|each week|monday|friday/);
+  else if (/monthly|every month|each month|month[- ]end/.test(m)) add("frequency", "monthly", 0.75, /monthly|every month|each month|month[- ]end/);
+  else if (/one[- ]off|just once|single time/.test(m)) add("frequency", "once", 0.75, /one[- ]off|just once|single time/);
 
   const ppl = m.match(/(\d+)\s*(people|of us|staff|admins?|colleagues|members|person)/) ?? m.match(/team of (\d+)/);
-  if (/just me|only me|on my own|by myself/.test(m)) add("people", "1");
+  if (/just me|only me|on my own|by myself/.test(m)) add("people", "1", 0.75, /just me|only me|on my own|by myself/);
   else if (ppl) {
     const n = Number(ppl[1]);
-    add("people", n <= 1 ? "1" : n <= 5 ? "2-5" : n <= 20 ? "6-20" : "20+");
+    add("people", n <= 1 ? "1" : n <= 5 ? "2-5" : n <= 20 ? "6-20" : "20+", 0.75, new RegExp(ppl[1]));
   }
 
   const hrs = m.match(/(\d+(?:\.\d+)?)\s*(hours?|hrs?)\b/);
   const mins = m.match(/(\d+)\s*(minutes|mins)\b/);
-  if (/half a day|all morning|all afternoon|whole day|full day/.test(m)) add("duration", "day");
-  else if (hrs) add("duration", Number(hrs[1]) >= 4 ? "day" : Number(hrs[1]) >= 1 ? "1-4h" : "15-60");
-  else if (mins) add("duration", Number(mins[1]) < 15 ? "lt15" : Number(mins[1]) <= 60 ? "15-60" : "1-4h");
+  if (/half a day|all morning|all afternoon|whole day|full day/.test(m)) add("duration", "day", 0.75, /half a day|all morning|all afternoon|whole day|full day/);
+  else if (hrs) add("duration", Number(hrs[1]) >= 4 ? "day" : Number(hrs[1]) >= 1 ? "1-4h" : "15-60", 0.75, /hours?|hrs?/);
+  else if (mins) add("duration", Number(mins[1]) < 15 ? "lt15" : Number(mins[1]) <= 60 ? "15-60" : "1-4h", 0.75, /minutes|mins/);
 
   const tools = TOOLS.filter((t) => new RegExp(`\\b${t.toLowerCase()}\\b`).test(m));
-  if (tools.length) add("tools", tools.join(", "), 0.8);
+  if (tools.length) add("tools", tools.join(", "), 0.8, tools.join(", "));
 
   const data: string[] = [];
   if (/salary|payroll|staff record|timesheet|sickness|appraisal|training record/.test(m)) data.push("staff");
   if (/student|applicant|enrol|resit|marks?\b|grades?/.test(m)) data.push("students");
   if (/invoice|budget|payment|finance|purchase order|expenses/.test(m)) data.push("financial");
   if (/no personal|nothing sensitive|no sensitive|anonymous|no data/.test(m)) add("data", "none", 0.8);
-  else if (data.length) add("data", data.join(","), 0.6);
+  else if (data.length) add("data", data.join(","), 0.6, /salary|payroll|staff|timesheet|sickness|appraisal|training record|student|applicant|enrol|resit|marks?\b|grades?|invoice|budget|payment|finance|purchase order|expenses/);
 
   const area = AREAS.find(([re]) => re.test(m));
-  if (area) add("business_area", area[1], 0.65);
+  if (area) add("business_area", area[1], 0.65, area[0]);
 
   const team = message.match(/\b(?:in|from|the)\s+([A-Z][\w&]+(?:\s[A-Z][\w&]+)?)\s+(?:team|department|office)/);
-  if (team) add("team", `${team[1]} team`, 0.8);
+  if (team) add("team", `${team[1]} team`, 0.8, team[0]);
 
   if (/urgent|asap|as soon as possible/.test(m)) add("urgency", "soon", 0.7);
   if (/no rush|not urgent|whenever/.test(m)) add("urgency", "none", 0.8);
@@ -199,9 +205,14 @@ export function mockReply(outcome: Outcome, name: string, title: string, extra: 
 /** Bag-of-words hashed embedding: crude, but makes duplicate detection demoable offline. */
 export function mockEmbed(text: string): number[] {
   const v = new Array(256).fill(0);
-  const stop = new Set(["the", "and", "a", "to", "of", "in", "we", "it", "is", "for", "on", "our", "this", "that", "with", "every", "into", "from"]);
-  for (const w of lower(text).match(/[a-z]{3,}/g) ?? []) {
+  // Filler words carry no meaning for "is this the same task?", so they don't count.
+  const stop = new Set([
+    "the", "and", "a", "to", "of", "in", "we", "it", "is", "for", "on", "our", "this", "that", "with", "every", "into", "from",
+    "keep", "keeps", "because", "get", "gets", "getting", "got", "live", "different", "places", "about", "takes", "take", "are", "have", "has",
+  ]);
+  for (let w of lower(text).match(/[a-z]{3,}/g) ?? []) {
     if (stop.has(w)) continue;
+    w = w.replace(/(ings?|ed|es|s)$/, ""); // light stemming: missing / missed / misses → miss
     let h = 0;
     for (const c of w.slice(0, 6)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     v[h % 256] += 1;
